@@ -9,6 +9,7 @@ BUCKET=advanced-big-data-pushkal-joden
 PREFIX=inferflow
 TYPE=m5.xlarge          # 4 vCPU / 16 GiB, same type for primary and workers
 RELEASE=emr-7.12.0      # Spark 3.5.x
+CORE_BID=${CORE_BID:-0.25}   # spot bid for core workers; CORE_BID=ondemand for on-demand
 
 case "$1" in
 launch)
@@ -22,7 +23,7 @@ launch)
     --ec2-attributes "SubnetId=$(aws ec2 describe-subnets --region $REGION --filters Name=default-for-az,Values=true --query 'Subnets[0].SubnetId' --output text)" \
     --instance-groups \
       "InstanceGroupType=MASTER,InstanceCount=1,InstanceType=$TYPE,Name=primary" \
-      "InstanceGroupType=CORE,InstanceCount=1,InstanceType=$TYPE,BidPrice=0.25,Name=core" \
+      "InstanceGroupType=CORE,InstanceCount=1,InstanceType=$TYPE$([ "$CORE_BID" = ondemand ] || echo ",BidPrice=$CORE_BID"),Name=core" \
     --auto-termination-policy IdleTimeout=2400 \
     --tags project=inferflow --query ClusterId --output text
   ;;

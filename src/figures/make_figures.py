@@ -182,10 +182,40 @@ def fig_simulation():
     fig.savefig(f"{OUT}/simulation.png")
 
 
+def fig_bigscale():
+    """Speed-up from 1 to 4 workers vs. training-table size: per-minute, per-second, per-request."""
+    rep = {}
+    for f in glob.glob("out/emr/final/*/report_*/part-00000"):
+        r = json.load(open(f)); rep[r["tag"]] = r
+    med = emr_reports().groupby("workers").median(numeric_only=True)
+    rows = [("per-minute series\n~0.19M training rows", med.loc[1, "total"] / med.loc[4, "total"], med.loc[1, "train"] / med.loc[4, "train"])]
+    for task, lab in [("sec", "per-second series\n~21M rows"), ("req", "per-request model\n~38M training rows")]:
+        a, b = rep[f"{task}_w1_r1"]["timings"], rep[f"{task}_w4_r1"]["timings"]
+        rows.append((lab, a["total_s"] / b["total_s"], a["train_s"] / b["train_s"]))
+    print(rows)
+    fig, ax = plt.subplots(figsize=(8.6, 3.9), dpi=200)
+    y = np.arange(len(rows))[::-1]
+    ax.barh(y + 0.19, [r[1] for r in rows], height=0.36, color=INK, label="end to end")
+    ax.barh(y - 0.19, [r[2] for r in rows], height=0.36, color=ACCENT2, label="MLlib training")
+    for yi, r in zip(y, rows):
+        for dy, v in [(0.19, r[1]), (-0.19, r[2])]:
+            ax.text(v + 0.25, yi + dy, f"{v:.1f}×", va="center", fontsize=10.5, fontweight="bold")
+    ax.axvline(4, color=MUTED, ls="--", lw=1.2)
+    ax.text(4.1, y.max() + 0.55, "linear (4×)", color=MUTED, fontsize=9.5, va="center")
+    ax.axvline(1, color=INK, lw=1)
+    ax.set_yticks(y, [r[0] for r in rows]); ax.set_xlim(0, max(r[2] for r in rows) * 1.15)
+    ax.set_xlabel("speed-up, 4 workers vs. 1 (m5.xlarge)")
+    ax.legend(frameon=False, fontsize=10, loc="upper right")
+    ax.grid(axis="y", visible=False)
+    fig.tight_layout()
+    fig.savefig(f"{OUT}/bigscale.png")
+
+
 if __name__ == "__main__":
     os.makedirs(OUT, exist_ok=True)
     which = sys.argv[1:] or ["all"]
-    fns = {"split": fig_split, "accuracy": fig_accuracy, "forecast": fig_forecast, "scaling": fig_scaling, "simulation": fig_simulation}
+    fns = {"split": fig_split, "accuracy": fig_accuracy, "forecast": fig_forecast, "scaling": fig_scaling,
+           "simulation": fig_simulation, "bigscale": fig_bigscale}
     for k, f in fns.items():
         if "all" in which or k in which:
             f()
