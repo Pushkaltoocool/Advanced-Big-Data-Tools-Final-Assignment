@@ -1,0 +1,33 @@
+{
+  "dataset": "azure_code",
+  "model": "LSTM",
+  "features": "token-aware, log target (seq)",
+  "key": "lstm",
+  "n_train": 6048,
+  "n_test": 1296,
+  "spike_thr_p95": 11720511.0,
+  "mae": 699982.0,
+  "rmse": 1008273.5625,
+  "r2": 0.9391607642173767,
+  "spike_mae": 1306866.75,
+  "spike_under": 1.0,
+  "spike_ratio": 0.898888349533081,
+  "n_spike": 138,
+  "train_s": 20.90160499999911,
+  "infer_s": 0.17937539999911678,
+  "infer_rows_per_s": 7225.070996392936,
+  "train_rows_per_s": 1736.1346174134258,
+  "epochs": 6,
+  "val_mae_hist": [
+    3859443.25,
+    2388439.75,
+    1474594.5,
+    1434520.75,
+    873445.125,
+    770767.875
+  ],
+  "lookback": 30,
+  "params": 53825,
+  "device": "cpu",
+  "threads": 8
+}

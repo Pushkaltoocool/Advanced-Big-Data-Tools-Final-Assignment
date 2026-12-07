@@ -1,0 +1,89 @@
+{
+  "cap_tokens_per_min": 20000.0,
+  "headroom": 1.2,
+  "price_per_replica_h": 1.237,
+  "test_minutes": 25920,
+  "policies": [
+    {
+      "policy": "static (train p99)",
+      "slo_met_pct": 99.93055555555556,
+      "p99_delay_s": 0.0,
+      "max_delay_s": 58.831714285714284,
+      "replica_hours": 3024.0,
+      "cost_usd": 3740.688,
+      "mean_replicas": 7.0
+    },
+    {
+      "policy": "reactive (current load)",
+      "slo_met_pct": 97.68132716049382,
+      "p99_delay_s": 94.49917000000073,
+      "max_delay_s": 1192.401,
+      "replica_hours": 467.76666666666665,
+      "cost_usd": 578.6273666666667,
+      "mean_replicas": 1.0827932098765432
+    },
+    {
+      "policy": "oracle",
+      "slo_met_pct": 100.0,
+      "p99_delay_s": 0.0,
+      "max_delay_s": 0.0,
+      "replica_hours": 459.6333333333333,
+      "cost_usd": 568.5664333333334,
+      "mean_replicas": 1.063966049382716
+    },
+    {
+      "policy": "predictive (LR log)",
+      "slo_met_pct": 95.98765432098766,
+      "p99_delay_s": 557.9140200000016,
+      "max_delay_s": 2563.422,
+      "replica_hours": 464.26666666666665,
+      "cost_usd": 574.2978666666667,
+      "mean_replicas": 1.0746913580246913
+    },
+    {
+      "policy": "predictive (RF log)",
+      "slo_met_pct": 93.90432098765432,
+      "p99_delay_s": 786.3976500000069,
+      "max_delay_s": 4734.267,
+      "replica_hours": 442.4,
+      "cost_usd": 547.2488,
+      "mean_replicas": 1.0240740740740741
+    },
+    {
+      "policy": "predictive (GBT log)",
+      "slo_met_pct": 95.5054012345679,
+      "p99_delay_s": 294.3351900000013,
+      "max_delay_s": 1881.42,
+      "replica_hours": 452.1166666666667,
+      "cost_usd": 559.2683166666667,
+      "mean_replicas": 1.0465663580246913
+    },
+    {
+      "policy": "predictive (GBT raw)",
+      "slo_met_pct": 97.48070987654322,
+      "p99_delay_s": 110.46120000000134,
+      "max_delay_s": 1192.401,
+      "replica_hours": 474.1166666666667,
+      "cost_usd": 586.4823166666667,
+      "mean_replicas": 1.0974922839506174
+    },
+    {
+      "policy": "predictive (GBT request-only)",
+      "slo_met_pct": 97.2145061728395,
+      "p99_delay_s": 157.2692640000009,
+      "max_delay_s": 1192.401,
+      "replica_hours": 500.81666666666666,
+      "cost_usd": 619.5102166666667,
+      "mean_replicas": 1.1592978395061728
+    },
+    {
+      "policy": "predictive (LSTM)",
+      "slo_met_pct": 95.62114197530865,
+      "p99_delay_s": 308.9566350000012,
+      "max_delay_s": 1498.104,
+      "replica_hours": 452.7,
+      "cost_usd": 559.9899,
+      "mean_replicas": 1.0479166666666666
+    }
+  ]
+}
