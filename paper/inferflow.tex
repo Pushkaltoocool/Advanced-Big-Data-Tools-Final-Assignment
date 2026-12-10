@@ -196,31 +196,32 @@ Processes & Train (s) & Speedup & MAE ($10^3$) & RMSE ($10^3$) \\
 \end{table}
 
 \subsection{Scaling the Spark pipeline on EMR}
-On the per-minute task (49.4M requests, three repeats per configuration, medians), ETL time falls from 147.5~s on one worker to 81.4~s on two and 44.7~s on four (3.30$\times$, 1.11M rows/s), but end-to-end time stays at about 470--476~s: after aggregation the per-minute tables have only 190,080 feature rows, and model training on them does not benefit from more executors.
+On the per-minute task (49.4M requests, three repeats per configuration, medians), ETL time falls from 147.5~s on one worker to 81.4~s on two and 44.7~s on four (3.30$\times$, 1.11M rows/s), but end-to-end time stays at about 470--476~s (mean $\pm$ s.d.\ over the repeats: $485\pm16$, $472\pm23$ and $497\pm47$~s, so $E_2=0.51$, $E_4=0.24$): after aggregation the per-minute tables have only 190,080 feature rows, and model training on them does not benefit from more executors.
 
-We therefore added two tasks over all 54.7M requests: a per-request model that predicts each request's output tokens at arrival (about 38.0M training rows) and a per-second series whose label is the token count in the 60~s ending three minutes ahead (21.2M buckets). Table~\ref{tab:emr} and Fig.~\ref{fig:emr} report one run per worker count. ETL throughput grows almost linearly, from 0.32--0.35M rows/s on one worker to 1.32M rows/s on five and 1.48--1.53M on six. The per-second task reaches 2.11$\times$ at three workers and 3.09$\times$ at six; its aggregation stage (27.9--53.4~s) scales least. The per-request task is superlinear: 10.4$\times$ at three workers, 16.2$\times$ at five and 18.9$\times$ at six. On one worker it spends 14,887~s of 15,510~s in training, almost all in GBT (14,732~s). Our interpretation is memory pressure: with one worker there are only two executors of 4.5~GB each for about 38M cached training rows, so GBT's repeated passes likely spill to disk or recompute partitions, while three or more workers keep the working set in memory. We did not instrument spilling, so this explanation is not verified.
+We therefore added two tasks over all 54.7M requests: a per-request model that predicts each request's output tokens at arrival (about 38.0M training rows) and a per-second series whose label is the token count in the 60~s ending three minutes ahead (21.2M buckets). Table~\ref{tab:emr} and Fig.~\ref{fig:emr} report one run per worker count with throughput $N/T_p$, speedup $S_p=T_1/T_p$, efficiency $E_p=S_p/p$, cost, and resource metrics read from each run's Spark history server and CloudWatch. ETL throughput grows almost linearly, from 0.32--0.35M rows/s on one worker to 1.32M rows/s on five and 1.48--1.53M on six. The per-second task reaches $S_6=3.09$ ($E_6=0.52$): its total executor time stays at 3.3--3.4k~s for every $p$, so the lost efficiency is serial driver-side work (aggregation and model fitting on the driver), not extra work. The per-request task is superlinear, $S_6=18.95$ ($E_6=3.16$), because the one-worker run does more work: its executors spend 57.2k~s against 12.9--13.4k~s for three to six workers, with 25\% of task time in JVM garbage collection (11--15\% otherwise), 6.5~GB of memory and 2.5~GB of disk spill while caching the 38M training rows (no spill from five workers on), and 89\% average CPU. Spill alone does not explain this, since the three-worker run spills as much and does normal work; but the one-worker run also needs 3.7$\times$ the CPU time (37.8k vs.\ 10.1--10.6k~s), which is consistent with cached partitions being evicted from the two 4.5~GB executors and recomputed in GBT's repeated passes. The superlinear speedup therefore reflects memory pressure on one worker rather than better parallelism. Larger clusters were also cheaper: at on-demand prices (0.284~USD per node-hour for EC2 and EMR) the per-request run costs 2.45~USD on one worker and 0.45~USD on six.
 
 \begin{table}[t]
-\caption{EMR scale-out on 54.7M requests: stage times (s) and end-to-end speedup over one worker (one run each)}\label{tab:emr}
+\caption{EMR scale-out on 54.7M requests (one run each; m5.xlarge). $T$: end-to-end time, $S$: speedup, $E=S/p$, cost at on-demand prices incl.\ primary node, work: total executor time, GC: share of executor time in JVM GC, spill: disk spill}\label{tab:emr}
 \centering\footnotesize
-\setlength{\tabcolsep}{3.2pt}
-\begin{tabular}{@{}lrrrrrr@{}}
+\setlength{\tabcolsep}{2.4pt}
+\resizebox{\columnwidth}{!}{%
+\begin{tabular}{@{}lrrrrrrrr@{}}
 \toprule
-Task & Workers & ETL & Features & Train & Total & $S(n)$ \\
+Task & $p$ & $T$ (s) & rows/s & $S$ & $E$ & USD & Work (ks) & GC/spill \\
 \midrule
-Per-request & 1 & 169.3 & 282.3 & 14,887.3 & 15,510.3 & 1.00 \\
- & 3 & 75.3 & 122.8 & 1,215.5 & 1,495.9 & 10.37 \\
- & 4 & 51.1 & 99.8 & 905.4 & 1,129.4 & 13.73 \\
- & 5 & 41.5 & 87.1 & 766.6 & 960.3 & 16.15 \\
- & 6 & 37.0 & 80.0 & 643.2 & 818.6 & 18.95 \\
+Per-request & 1 & 15,510 & 3.5k & 1.00 & 1.00 & 2.45 & 57.2 & 25\%/2.5\,GB \\
+ & 3 & 1,496 & 36.6k & 10.37 & 3.46 & 0.47 & 13.3 & 15\%/2.5\,GB \\
+ & 4 & 1,129 & 48.5k & 13.73 & 3.43 & 0.45 & 13.4 & 12\%/0.2\,GB \\
+ & 5 & 960 & 57.0k & 16.15 & 3.23 & 0.46 & 13.2 & 11\%/0 \\
+ & 6 & 819 & 66.9k & 18.95 & 3.16 & 0.45 & 12.9 & 11\%/0 \\
 \midrule
-Per-second & 1 & 158.5 & 241.1 & 1,523.1 & 2,537.2 & 1.00 \\
- & 3 & 70.9 & 99.4 & 737.0 & 1,203.2 & 2.11 \\
- & 4 & 47.7 & 77.4 & 595.0 & 960.2 & 2.64 \\
- & 5 & 40.1 & 65.6 & 534.8 & 863.3 & 2.94 \\
- & 6 & 35.8 & 63.2 & 502.7 & 820.7 & 3.09 \\
+Per-second & 1 & 2,537 & 21.6k & 1.00 & 1.00 & 0.40 & 3.3 & 10\%/0 \\
+ & 3 & 1,203 & 45.5k & 2.11 & 0.70 & 0.38 & 3.4 & 4\%/0 \\
+ & 4 & 960 & 57.0k & 2.64 & 0.66 & 0.38 & 3.3 & 4\%/0 \\
+ & 5 & 863 & 63.4k & 2.94 & 0.59 & 0.41 & 3.3 & 3\%/0 \\
+ & 6 & 821 & 66.7k & 3.09 & 0.52 & 0.45 & 3.4 & 3\%/0 \\
 \bottomrule
-\end{tabular}
+\end{tabular}}
 \end{table}
 
 \begin{figure*}[t]
@@ -267,7 +268,7 @@ Hybrid & \TBD{} & \TBD{} & \TBD{} \\
 \TBD{One or two sentences interpreting Table~\ref{tab:replay}: measured cold start, whether the hybrid's SLO ordering from simulation holds with real replicas.}
 
 \subsection{Limitations}
-The real-GPU replay covers a single one-hour window and at most two replicas, so it validates the mechanism rather than the statistics, which come from simulation. The simulator assumes a fluid queue, a fixed per-replica capacity in tokens per minute, and a cold start equal to the forecast horizon; it ignores the different costs of prefill and decode tokens and request-level batching effects. The Azure traces cover one week each, so their test sets span 1,296 minutes. BurstGPT's test window carries much less load than its training window. EMR scale-out numbers come from one run per configuration on spot or on-demand workers, and the explanation of the superlinear per-request speedup is an interpretation, not a measurement.
+The real-GPU replay covers a single one-hour window and at most two replicas, so it validates the mechanism rather than the statistics, which come from simulation. The simulator assumes a fluid queue, a fixed per-replica capacity in tokens per minute, and a cold start equal to the forecast horizon; it ignores the different costs of prefill and decode tokens and request-level batching effects. The Azure traces cover one week each, so their test sets span 1,296 minutes. BurstGPT's test window carries much less load than its training window. EMR scale-out numbers come from one run per configuration on spot or on-demand workers, with on-demand core workers for one and four workers (and per-second on three) and spot workers otherwise; all workers are m5.xlarge, so the market changes price, not hardware.
 
 \section{Conclusion}\label{sec:concl}
 InferFlow forecasts LLM token load from 54.7M public requests with a Spark pipeline on AWS EMR and uses the forecasts to autoscale GPU replicas. The main finding is that forecast accuracy and autoscaling quality diverge: mean-optimal forecasts under-predict spikes, so a predictive autoscaler built on them can be worse than a reactive one. Training the LSTM for the 0.9 quantile with the pinball loss and taking the maximum with the reactive rule gives a policy that is never below reactive scaling and improved SLO attainment by 0.47 to 2.16 percentage points on three traces for 1.6--4.8\% more replica-hours. Spark DataFrames carry the data-parallel ETL, feature engineering and MLlib training, and TorchDistributor connects them to PyTorch DDP without loss of accuracy. Future work is a longer real-GPU replay with more replicas, a capacity model that separates prefill and decode tokens, and choosing the quantile from the SLO target.

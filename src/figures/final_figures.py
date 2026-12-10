@@ -349,10 +349,44 @@ def fig_serving_hw(root):
     return fig, paths
 
 
+def fig_emr_resources(root):
+    """Per-request task: total executor time split into CPU, JVM GC and other (I/O, spill, waiting), plus disk spill."""
+    path = root / "out/emr/spark_metrics.csv"
+    require_files([path])
+    m = pd.read_csv(path)
+    m = m[m.app_name.str.contains(r"InferFlow-req_w\d_r1", regex=True)].copy()
+    m["p"] = m.app_name.str.extract(r"req_w(\d)").astype(int)
+    m = m.sort_values("p").drop_duplicates("p", keep="last")
+    cpu, gc = m.executor_cpu_s / 1000, m.jvm_gc_s / 1000
+    other = (m.executor_run_s / 1000 - cpu - gc).clip(lower=0)
+    fig, ax = plt.subplots(figsize=(SINGLE, 2.65))
+    fig.subplots_adjust(left=.17, right=.83, bottom=.2, top=.8)
+    x = np.arange(len(m))
+    ax.bar(x, cpu, .6, color=BLUE, label="CPU")
+    ax.bar(x, gc, .6, bottom=cpu, color=ORANGE, label="JVM GC")
+    ax.bar(x, other, .6, bottom=cpu + gc, color="#BBBBBB", label="other (I/O, spill, wait)")
+    ax.set_xticks(x, [str(p) for p in m.p])
+    ax.set_xlabel("Workers")
+    ax.set_ylabel("Total executor time (ks)")
+    ax.grid(axis="x", visible=False)
+    twin = ax.twinx()
+    twin.spines["right"].set_visible(True)
+    twin.grid(False)
+    twin.plot(x, m.spill_disk_gb, "D-", color=GREEN, label="disk spill (GB)")
+    twin.set_ylabel("Disk spill (GB)")
+    twin.set_ylim(0, max(3, m.spill_disk_gb.max() * 1.2))
+    twin.tick_params(axis="y", colors=GREEN)
+    twin.yaxis.label.set_color(GREEN)
+    h1, l1 = ax.get_legend_handles_labels()
+    h2, l2 = twin.get_legend_handles_labels()
+    fig.legend(h1 + h2, l1 + l2, loc="upper center", ncol=2, frameon=False, bbox_to_anchor=(.5, .99), fontsize=7)
+    return fig, [path]
+
+
 FIGURES = {
     "emr_scaling": fig_emr_scaling, "policies": fig_policies,
     "forecast_q90": fig_forecast_q90, "horizon": fig_horizon,
-    "ddp_scaling": fig_ddp_scaling, "serving_hw": fig_serving_hw,
+    "ddp_scaling": fig_ddp_scaling, "serving_hw": fig_serving_hw, "emr_resources": fig_emr_resources,
 }
 
 

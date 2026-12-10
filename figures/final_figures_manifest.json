@@ -32,5 +32,8 @@
     "C:\\Users\\USER\\Documents\\GitHub\\Advanced-Big-Data-Tools-Final-Assignment\\out\\serving\\profile_laptop-igpu-vulkan-q4km.json",
     "C:\\Users\\USER\\Documents\\GitHub\\Advanced-Big-Data-Tools-Final-Assignment\\out\\serving\\profile_r9700-llamacpp-q4km.json",
     "C:\\Users\\USER\\Documents\\GitHub\\Advanced-Big-Data-Tools-Final-Assignment\\out\\serving\\profile_r9700-vllm-bf16.json"
+  ],
+  "emr_resources": [
+    "C:\\Users\\USER\\Documents\\GitHub\\Advanced-Big-Data-Tools-Final-Assignment\\out\\emr\\spark_metrics.csv"
   ]
 }
