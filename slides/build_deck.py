@@ -768,7 +768,7 @@ Simulation assumes a capacity and a cold start, so we tested the policies agains
 server pinned to one R9700; starting one launches the container and waits for its health endpoint, so every cold start
 is real, and it took 69 to 70 seconds every time. The controller replays the shaded hour of the Azure code test window
 in real time, 3,927 requests, scaled so the peak needs 1.4 replicas at the measured capacity. The table is the honest
-result. With one fixed GPU the end of the window overloads it [[FIXED]]. All three scaling policies kept every request,
+result. Even one fixed GPU almost copes: 99.5 percent of requests within the SLO, but its p95 latency rises from 0.77 to 1.32 seconds and 18 requests near the peak exceed 2 seconds; our measured capacity was conservative for these prefill-heavy requests, about 2,600 input and 23 output tokens. All three scaling policies kept every request,
 or all but one, within the 2 second SLO, so with only two GPUs we cannot reproduce the SLO differences of the 12-replica
 simulation. What the replay does confirm is the mechanism: the q0.9 LSTM runs online in the controller, asks for the
 second GPU three minutes after reactive and is cheapest; the hybrid never goes below reactive and is the most stable,
@@ -776,7 +776,7 @@ three changes of its request against eleven for reactive scaling.
 """, subtitle="2 × R9700 · vLLM BF16 · Qwen3.5-9B · 60-min Azure code window · 3,927 requests · cold start 69–70 s")
     table(s, LM, TOP + 0.3, CW, [
         ["Policy", "p95 TTFT (s)", "max TTFT (s)", "Requests ≤ 2 s (%)", "Replica-min", "Asks for 2nd GPU", "Decision changes"],
-        ["Fixed, 1 GPU (no scaling)", "[[FIXED]]", "[[FIXED]]", "[[FIXED]]", "60", "–", "–"],
+        ["Fixed, 1 GPU (no scaling)", "1.32", "2.4", "99.54", "60", "–", "–"],
         ["Reactive", "0.77", "1.7", "100.00", "101", "minute 19", "11"],
         ["LSTM q0.9 (online)", "0.78", "2.1", "99.97", "98", "minute 22", "3"],
         ["Hybrid", "0.78", "1.6", "100.00", "101", "minute 19", "3"],
