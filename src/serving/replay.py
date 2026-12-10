@@ -182,9 +182,10 @@ class ProcReplica(HttpReplica):
     """A model server process pinned to one GPU on this host (llama.cpp or vLLM). start = launch the
     process and wait for /health (real cold start: process + weight load + warm-up); stop = terminate."""
 
-    def __init__(self, name, cmd, gpu, port, model, logdir):
+    def __init__(self, name, cmd, gpu, port, model, logdir, stop_cmd=""):
         super().__init__(name, f"http://127.0.0.1:{port}", model)
         self.cmd, self.gpu, self.port, self.logdir, self.proc = cmd, gpu, port, logdir, None
+        self.stop_cmd = stop_cmd
 
     async def start(self, session):
         self.state, self.t_start = "starting", time.time(); self.log("start", gpu=self.gpu)
@@ -200,6 +201,10 @@ class ProcReplica(HttpReplica):
 
     async def stop(self):
         self.state = "off"; self.log("stop")
+        if self.stop_cmd:   # e.g. docker rm -f <container>: the container must leave the GPU
+            p = await asyncio.create_subprocess_shell(self.stop_cmd.format(gpu=self.gpu, port=self.port, name=self.name),
+                                                      stdout=asyncio.subprocess.DEVNULL, stderr=asyncio.subprocess.DEVNULL)
+            await p.wait()
         if self.proc and self.proc.returncode is None:
             import signal
             try:
@@ -234,7 +239,7 @@ async def main_async(a):
         pool = [UrlReplica(f"r{i}", u, a.served_model) for i, u in enumerate(a.urls.split(","))]
     elif a.backend == "proc":
         os.makedirs(a.proc_logdir, exist_ok=True)
-        pool = [ProcReplica(f"r{i}", a.proc_cmd, g, a.base_port + i, a.served_model, a.proc_logdir)
+        pool = [ProcReplica(f"r{i}", a.proc_cmd, g, a.base_port + i, a.served_model, a.proc_logdir, a.proc_stop_cmd)
                 for i, g in enumerate(a.gpus.split(","))]
     else:
         pool = [Ec2Replica(f"r{i}", iid, a.region, a.port, a.served_model) for i, iid in enumerate(a.instances.split(","))]
@@ -390,6 +395,7 @@ def main():
     p.add_argument("--port", type=int, default=8000)
     p.add_argument("--served-model", default=None)
     p.add_argument("--proc-cmd", default="", help="server command; {port}, {gpu}, {name} are substituted")
+    p.add_argument("--proc-stop-cmd", default="", help="run before terminating a replica; {gpu} {port} {name}")
     p.add_argument("--gpus", default="0,1", help="proc backend: one replica per listed GPU")
     p.add_argument("--base-port", type=int, default=8100)
     p.add_argument("--proc-logdir", default="out/serving/replica_logs")

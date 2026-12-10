@@ -4,7 +4,7 @@
 ENGINE=$1; GPU=$2; PORT=$3; REPS=${4:-3}; DROP=${5:-0}; ROOT=$HOME/inferflow; OUT=$ROOT/out/coldstart_${ENGINE}.tsv
 mkdir -p $ROOT/out $ROOT/logs; [ -f $OUT ] || echo -e "engine\tgpu\trep\tpage_cache\thealthy_s\tfirst_token_s" > $OUT
 for r in $(seq 1 $REPS); do
-  [ "$DROP" = 1 ] && { sync; sudo -S -p "" sh -c "echo 3 > /proc/sys/vm/drop_caches"; }
+  [ "$DROP" = 1 ] && { sync; echo "$SUDO_PW" | sudo -S -p "" sh -c "echo 3 > /proc/sys/vm/drop_caches" && echo "page cache dropped" >&2; }
   t0=$(date +%s.%N)
   if [ $ENGINE = vllm ]; then
     setsid bash $ROOT/vllm_replica.sh $GPU $PORT > $ROOT/logs/cs_${ENGINE}_g${GPU}_$r.log 2>&1 < /dev/null &
@@ -20,6 +20,6 @@ for r in $(seq 1 $REPS); do
   t2=$(date +%s.%N)
   row="$ENGINE\t$GPU\t$r\t$([ "$DROP" = 1 ] && echo cold || echo warm)\t$(python3 -c "print(round($t1-$t0,2))")\t$(python3 -c "print(round($t2-$t0,2))")"
   echo -e "$row" | tee -a $OUT
-  if [ $ENGINE = vllm ]; then docker rm -f inferflow-vllm-g$GPU >/dev/null; else kill $PID; fi
+  if [ $ENGINE = vllm ]; then docker rm -f inferflow-vllm-g$GPU >/dev/null; else pkill -x llama-server; fi
   sleep 5
 done

@@ -71,7 +71,8 @@ async def one_request(session, url, model, prompt, out_tok, timeout):
 
 async def level(url, model, conc, duration, in_tok, out_tok, seed, timeout):
     rng = random.Random(seed)
-    prompts = [make_prompt(in_tok, rng) for _ in range(64)]
+    # unique prompts (random words + a unique id up front): no prefix-cache hits, as in the replay
+    prompts = [f"[{seed}-{i}] " + make_prompt(in_tok, rng) for i in range(4096)]
     recs, stop_at = [], time.perf_counter() + duration
     conn = aiohttp.TCPConnector(limit=0)
     async with aiohttp.ClientSession(connector=conn) as s:

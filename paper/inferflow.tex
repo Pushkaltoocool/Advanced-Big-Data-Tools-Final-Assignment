@@ -86,14 +86,15 @@ Spark builds one DataFrame row per training sequence: \texttt{lag} and \texttt{l
 \begin{table}[t]
 \caption{Public LLM traces used in this study}\label{tab:data}
 \centering\footnotesize
+\setlength{\tabcolsep}{3pt}
 \begin{tabular}{@{}llrr@{}}
 \toprule
 Trace & Series & Requests & Span \\
 \midrule
-BurstGPT v2.0, files 1--2 & burstgpt & 5,288,173 & 121 days \\
-BurstGPT v2.0, file 3 & burstgpt\_late & 5,344,021 & days 225--335 \\
-Azure LLM Inference 2024, code & azure\_code & 16,803,695 & 1 week \\
-Azure LLM Inference 2024, conv. & azure\_conv & 27,303,999 & 1 week \\
+BurstGPT v2, files 1--2 & burstgpt & 5,288,173 & 121 days \\
+BurstGPT v2, file 3 & burstgpt\_late & 5,344,021 & d.\ 225--335 \\
+Azure LLM 2024, code & azure\_code & 16,803,695 & 1 week \\
+Azure LLM 2024, conv. & azure\_conv & 27,303,999 & 1 week \\
 \midrule
 Total & & 54,739,888 & \\
 \bottomrule
@@ -117,6 +118,7 @@ Table~\ref{tab:acc} gives test MAE and RMSE (\ref{eq:metrics}) at $h=3$. No sing
 \caption{Test MAE / RMSE at $h=3$ min. BurstGPT in tokens/min, Azure in $10^3$ tokens/min; MLlib results from the 4-worker EMR run, LSTM from the laptop}\label{tab:acc}
 \centering\footnotesize
 \setlength{\tabcolsep}{3pt}
+\resizebox{\columnwidth}{!}{%
 \begin{tabular}{@{}lrrr@{}}
 \toprule
 Model & BurstGPT & Azure code & Azure conv. \\
@@ -133,7 +135,7 @@ GBT, log target & 2,559 / 14,665 & 550.6 / 781.3 & 420.0 / 524.8 \\
 LSTM (MSE) & 2,441 / 10,261 & 466.0 / 647.9 & 339.8 / 413.2 \\
 LSTM q0.9 (pinball) & 4,857 / 13,798 & 888.0 / 1,161.3 & 553.8 / 635.3 \\
 \bottomrule
-\end{tabular}
+\end{tabular}}
 \end{table}
 
 \subsection{Mean forecasts under-predict spikes}
@@ -155,6 +157,7 @@ Table~\ref{tab:pol} and Fig.~\ref{fig:pol} compare the policies of (\ref{eq:poli
 \caption{Simulated SLO attainment (\%) / replica-hours over the test window ($h=3$ min; last column $h=6$)}\label{tab:pol}
 \centering\footnotesize
 \setlength{\tabcolsep}{2.5pt}
+\resizebox{\columnwidth}{!}{%
 \begin{tabular}{@{}lrrrr@{}}
 \toprule
 Policy & BurstGPT & Az.\ code & Az.\ conv. & Az.\ code, $h{=}6$ \\
@@ -165,7 +168,7 @@ LSTM q0.9 & 98.07 / 488.3 & 98.53 / 127.1 & 97.76 / 213.5 & 97.53 / 126.8 \\
 Hybrid & \textbf{98.16} / 491.6 & \textbf{99.61} / 134.1 & 99.46 / 225.5 & \textbf{98.76} / 134.0 \\
 Oracle & 100.00 / 460.0 & 100.00 / 112.5 & 100.00 / 184.8 & 100.00 / 112.5 \\
 \bottomrule
-\end{tabular}
+\end{tabular}}
 \end{table}
 
 \begin{figure*}[t]
@@ -229,19 +232,20 @@ Per-second & 1 & 158.5 & 241.1 & 1,523.1 & 2,537.2 & 1.00 \\
 Simulation assumes a capacity and a cold start. To test the policies with real ones, we serve Qwen3.5-9B with llama.cpp~\cite{llamacpp} and vLLM~\cite{kwon2023vllm} on two AMD Radeon AI PRO R9700 32~GB GPUs. Each replica is a server process pinned to one GPU; starting a replica launches the process and waits until its health endpoint answers, so every cold start (process start, weight loading, warm-up) is real. A load generator first measures each engine's capacity at the SLO (p95 TTFT $\le$ 2~s and p95 time per output token $\le$ 0.1~s) by a concurrency sweep. The replay controller then replays a 60-minute ramp of the Azure code test window (shaded in Fig.~\ref{fig:forecast}) in real time: each minute it sends that minute's requests, scaled to the measured capacity, to the least-loaded ready replica, asks the policy (reactive, online q0.9 LSTM, or hybrid) for the replica count three minutes ahead, and starts replicas or, after five minutes of lower demand, drains and stops them. Table~\ref{tab:hw} lists the serving profiles; the laptop rows show that CPU or integrated-GPU serving of a 9B model cannot meet the SLO at any concurrency. Table~\ref{tab:replay} reports the replay.
 
 \begin{table}[t]
-\caption{Serving profiles of Qwen3.5-9B (laptop: Q4\_K\_M, 256 input / 64 output tokens; out.\ tok/s and p95 TTFT at concurrency 1)}\label{tab:hw}
+\caption{Serving profiles of Qwen3.5-9B (llama.cpp: Q4\_K\_M; 256 input / 64 output tokens; out.\ tok/s and p95 TTFT at concurrency 1; capacity in tokens/min at the SLO; cold start to first token with a warm page cache)}\label{tab:hw}
 \centering\footnotesize
 \setlength{\tabcolsep}{2.2pt}
+\resizebox{\columnwidth}{!}{%
 \begin{tabular}{@{}llrrrr@{}}
 \toprule
 Hardware & Engine & Out tok/s & TTFT (s) & Cap.\ at SLO & Cold (s) \\
 \midrule
 i7-1185G7 CPU & llama.cpp & 1.46 & 24.2 & 0 & -- \\
 Iris Xe iGPU & llama.cpp (Vulkan) & 1.63 & 14.2 & 0 & -- \\
-R9700 32 GB & llama.cpp & \TBD{} & \TBD{} & \TBD{} & \TBD{} \\
-R9700 32 GB & vLLM & \TBD{} & \TBD{} & \TBD{} & \TBD{} \\
+R9700 32 GB & llama.cpp & 78.9 & 0.19 & 62,040 & 0.8 \\
+R9700 32 GB & vLLM (BF16) & 38.1 & 0.11 & 193,784 & 69 \\
 \bottomrule
-\end{tabular}
+\end{tabular}}
 \end{table}
 
 \begin{table}[t]
