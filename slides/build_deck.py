@@ -632,22 +632,49 @@ that predicts each request's output tokens, about 38 million training rows, and 
 million buckets. ETL throughput grows almost linearly, from about a third of a million rows per second on one worker
 to 1.32 million on five and 1.53 million on six. The per-second task reaches 3.09 times at six workers; its
 aggregation stage scales least. The per-request task is superlinear: 10.4 times at three workers, 16.2 at five and 18.9 at six.
-Our interpretation is memory pressure: with one worker there are only two 4.5 gigabyte executors for 38 million cached
-rows, so GBT likely spills or recomputes. We did not instrument spilling, so this is an interpretation, not a measurement.
+Efficiency, speedup divided by workers, is 0.52 for per-second at six workers but above 3 for per-request, and the
+bigger clusters were not more expensive: at on-demand prices the per-request run costs 2.45 dollars on one worker and
+45 cents on six, because it finishes nineteen times sooner. The next slide shows, from the Spark UI, why one worker is so slow.
 """, subtitle="EMR 7.12 · Spark 3.5.6 · m5.xlarge (2 × 2-core, 4.5 GB executors) · ap-northeast-2 · 54.7M requests · one run each")
     image(s, "emr_scaling", LM, TOP + 0.15, CW, 2.95)
-    table(s, LM, TOP + 3.2, 6.9, [
-        ["Workers", "Per-request (s)", "S(n)", "Per-second (s)", "S(n)"],
-        ["1", "15,510", "1.00", "2,537", "1.00"],
-        ["3", "1,496", "10.37", "1,203", "2.11"],
-        ["4", "1,129", "13.73", "960", "2.64"],
-        ["5", "960", "16.15", "863", "2.94"],
-        ["6", "819", "18.95", "821", "3.09"],
-    ], [0.9, 2.0, 0.9, 2.0, 0.9], size=13, row_h=0.3, bold_cells={(4, 2), (5, 4)})
-    box(s, LM + 7.15, TOP + 3.2, 4.95, 2.1, "Superlinear 18.9× = our interpretation", [
-        "1 worker: 14,732 s of 15,510 s in GBT; 2 × 4.5 GB executors for ~38M cached rows → likely spill / recompute (memory pressure).",
-        "Spilling not instrumented → not verified.",
-    ], fill=WARN_LT, hcolor=WARN, hsize=16, bsize=13)
+    table(s, LM, TOP + 3.2, CW, [
+        ["Workers p", "Per-request T (s)", "S", "E = S/p", "Cost (USD)", "Per-second T (s)", "S", "E = S/p", "Cost (USD)"],
+        ["1", "15,510", "1.00", "1.00", "2.45", "2,537", "1.00", "1.00", "0.40"],
+        ["3", "1,496", "10.37", "3.46", "0.47", "1,203", "2.11", "0.70", "0.38"],
+        ["4", "1,129", "13.73", "3.43", "0.45", "960", "2.64", "0.66", "0.38"],
+        ["5", "960", "16.15", "3.23", "0.46", "863", "2.94", "0.59", "0.41"],
+        ["6", "819", "18.95", "3.16", "0.45", "821", "3.09", "0.52", "0.45"],
+    ], [1.0, 1.7, 0.9, 1.0, 1.1, 1.7, 0.9, 1.0, 1.1], size=13, row_h=0.3, bold_cells={(5, 2), (5, 6)})
+    text(s, LM, TOP + 5.1, CW, 0.35, [dict(
+        t="Cost = (p + 1) nodes × T × 0.284 USD/h (EC2 + EMR, on-demand, Seoul) · throughput at p = 6: ~67k rows/s",
+        size=12, color=MUTED, italic=True)])
+
+    # 12b ── Spark UI evidence -------------------------------------------------------------
+    s = d.slide(
+        "Spark UI shows why: on one worker the job does 4.3× more work, spilling and collecting garbage",
+        """
+We did not want to leave the superlinear speedup as a guess, so we pulled every run's metrics from EMR's
+off-cluster Spark History Server, which keeps the Spark UI of terminated clusters, plus CloudWatch CPU. On the left,
+total executor time for the per-request task: 57 thousand seconds on one worker against about 13 thousand on three
+to six. A quarter of the one-worker task time is JVM garbage collection, and it even needs 3.7 times the CPU time,
+which is consistent with cached partitions being evicted and recomputed during GBT's many passes. On the right is the
+actual Spark UI page of the stage that caches the 38 million training rows on one worker: 5.1 gigabytes spilled from
+memory and 2 gigabytes to disk. From five workers on there is no spill at all. So the superlinear speedup is memory
+pressure on a single worker, now measured, not better parallelism. The per-second task is the opposite case: its total
+work is constant, so its sub-linear efficiency comes from serial driver-side work.
+""", subtitle="Per-request task · metrics from EMR persistent Spark History Server + CloudWatch · all runs")
+    image(s, "emr_resources", LM, TOP + 0.1, 5.6, 4.1)
+    pic = s.shapes.add_picture(os.path.join(ROOT, "figures", "evidence", "sparkui_req_w1_stages_stage_id_24_attempt_0.png"),
+                               Inches(LM + 5.9), Inches(TOP + 0.1))
+    pic.crop_right, pic.crop_bottom = 0.6, 0.735
+    pic.width, pic.height = Inches(6.2), int(Inches(6.2) * (1200 * 0.265) / (1600 * 0.4))
+    text(s, LM + 5.9, TOP + 0.15 + pic.height / 914400, 6.2, 0.35, [dict(
+        t="Spark UI, 1 worker, stage 24 (cache 38M training rows)", size=12, color=MUTED, italic=True)])
+    table(s, LM, TOP + 4.35, CW, [
+        ["Workers", "1", "3", "4", "5", "6"],
+        ["Executor work (ks)", "57.2", "13.3", "13.4", "13.2", "12.9"],
+        ["GC share / disk spill", "25% / 2.5 GB", "15% / 2.5 GB", "12% / 0.2 GB", "11% / 0", "11% / 0"],
+    ], [2.4, 1.6, 1.6, 1.6, 1.6, 1.6], size=13, row_h=0.32, bold_cells={(1, 1), (2, 1)})
 
     # 13 ── DDP --------------------------------------------------------------------------
     s = d.slide(
