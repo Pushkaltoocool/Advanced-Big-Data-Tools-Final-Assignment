@@ -304,6 +304,22 @@ Environment variables:
 
 Results sync to `out/emr/` (`aws s3 sync`, excluding the large `series_res*` and `features_res*` tables, which stay in S3), and step timings to `out/emr_steps.tsv` / `out/emr_final_steps.tsv`.
 
+#### Spark UI / CloudWatch evidence and the performance table
+
+EMR keeps the Spark UI of a terminated cluster for 30 days (persistent application UI). These scripts read it after the runs:
+
+```bash
+# every inferflow-* cluster of the last 30 days: per-application executor run/CPU/GC time, input, shuffle,
+# memory/disk spill, peak executor heap (Spark history REST API) + core-node CPUUtilization (CloudWatch)
+AWS_PROFILE=<profile> python aws/collect_spark_metrics.py            # -> out/emr/spark_metrics.csv, raw JSON in out/emr/sparkui/
+# screenshots of real Spark UI pages (stages, jobs, environment, a stage's detail page)
+AWS_PROFILE=<profile> python aws/spark_ui_snapshot.py <cluster-id> req_w1 figures/evidence/sparkui_req_w1 stages jobs "stages/stage/?id=24&attempt=0"
+# time T_p, throughput N/T_p, speedup S_p, efficiency E_p = S_p/p, cost, resource metrics
+python src/figures/emr_perf_table.py                                  # -> out/emr/perf_table.csv / .md
+```
+
+Cost is `(p + 1 primary) × T_p × (0.236 EC2 + 0.048 EMR)` USD/h, the on-demand m5.xlarge prices in Seoul from the AWS Price List API (spot workers were about 0.04–0.06 USD/h in Dec 2026). The raw Spark history JSON (81 MB) is kept in `s3://<bucket>/inferflow/evidence/sparkui/`.
+
 ### (f) Serving profiling with the load generator
 
 `loadgen.py` runs a closed-loop concurrency sweep against any OpenAI-compatible server (`/v1/completions` with streaming, `/health`), records TTFT, TPOT and end-to-end latency, and reports the highest load whose p95 TTFT and p95 TPOT meet the SLO as `capacity_tok_per_min_at_slo`. That number is the per-replica capacity for `simulate_policies.py --profile` and `replay.py --cap`.
@@ -424,7 +440,9 @@ All numbers are from the paper (`paper/inferflow.pdf`); the source files are lis
 | Forecast accuracy, Azure code / conv | test MAE, 10³ tokens/min | code: persistence 553.4, RF 460.7, LSTM 466.0 · conv: persistence 259.4, LR (log) 236.6, LSTM 339.8 | `out/emr/acc/`, `out/local/lstm_azure_*` |
 | Token vs. request features | GBT MAE reduction with token-aware features | −21.1 % / −1.4 % / −60.5 % (BurstGPT / Azure code / Azure conv) | `out/emr/acc/` |
 | EMR per-minute scaling (1/2/4 workers) | ETL time, end-to-end time | ETL 147.5 → 81.4 → 44.7 s (3.30×); end-to-end ≈ 470–476 s (training-bound) | `out/emr_scaling_median.csv` |
-| EMR scale-out (54.7M requests, 1/3/4/5/6 workers) | end-to-end speedup | per-request 10.4× / 13.7× / 16.2× / 18.9× (3–6 workers); per-second 2.11× / 2.64× / 2.94× / 3.09× (3–6 workers) | `out/emr/final/` |
+| EMR scale-out (54.7M requests, 1/3/4/5/6 workers) | speedup S, efficiency E = S/p, cost | per-request S = 10.4 / 13.7 / 16.2 / 18.9 (E 3.46 → 3.16), 2.45 → 0.45 USD; per-second S = 2.11 / 2.64 / 2.94 / 3.09 (E 0.70 → 0.52), 0.40 → 0.45 USD | `out/emr/final/`, `out/emr/perf_table.md` |
+| Spark UI evidence (per-request) | total executor time, GC share, disk spill | 1 worker: 57.2 ks, 25 % GC, 2.5 GB spill; 6 workers: 12.9 ks, 11 % GC, no spill | `out/emr/spark_metrics.csv`, `figures/evidence/` |
+| EMR per-minute repeats (1/2/4 workers × 3) | end-to-end time mean ± s.d. | 485 ± 16 / 472 ± 23 / 497 ± 47 s (training-bound) | `out/emr/perf_table.md` |
 | Distributed LSTM (DDP) | training time, MAE at 1/2/4 processes | 63.8 / 53.2 / 39.3 s (1.62×); MAE 455.2k / 453.1k / 452.9k | `out/local/lstm_distributed_azure_code.json` |
 | Policy simulation (h = 3) | SLO attainment, reactive → hybrid | BurstGPT 97.68 → 98.16 %; Azure code 97.45 → 99.61 %; Azure conv 98.53 → 99.46 %; +1.6–4.8 % replica-hours; hybrid ≥ reactive on 248/248 one-hour windows | `out/local/policies_*.json` |
 | Serving Qwen3.5-9B | output tok/s at concurrency 1; capacity at SLO; cold start | laptop CPU 1.46 tok/s (cannot meet SLO); R9700 llama.cpp Q4_K_M 78.9 tok/s, 62,040 tok/min, 0.8 s; R9700 vLLM BF16 38.1 tok/s, 193,784 tok/min, 69 s (79 s with dropped page cache) | `out/serving/profile_*.json`, `out/serving/coldstart_*.tsv` |
