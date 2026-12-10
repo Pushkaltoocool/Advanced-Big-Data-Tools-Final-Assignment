@@ -198,7 +198,7 @@ Processes & Train (s) & Speedup & MAE ($10^3$) & RMSE ($10^3$) \\
 \subsection{Scaling the Spark pipeline on EMR}
 On the per-minute task (49.4M requests, three repeats per configuration, medians), ETL time falls from 147.5~s on one worker to 81.4~s on two and 44.7~s on four (3.30$\times$, 1.11M rows/s), but end-to-end time stays at about 470--476~s: after aggregation the per-minute tables have only 190,080 feature rows, and model training on them does not benefit from more executors.
 
-We therefore added two tasks over all 54.7M requests: a per-request model that predicts each request's output tokens at arrival (about 38.0M training rows) and a per-second series whose label is the token count in the 60~s ending three minutes ahead (21.2M buckets). Table~\ref{tab:emr} and Fig.~\ref{fig:emr} report one run per worker count. ETL throughput grows almost linearly, from 0.32--0.35M rows/s on one worker to 1.32M rows/s on five and 1.48--1.53M on six. The per-second task reaches 3.09$\times$ at six workers; its aggregation stage (27.9--53.4~s) scales least. The per-request task is superlinear: 10.4$\times$ at three workers, 16.2$\times$ at five and 18.9$\times$ at six. On one worker it spends 14,887~s of 15,510~s in training, almost all in GBT (14,732~s). Our interpretation is memory pressure: with one worker there are only two executors of 4.5~GB each for about 38M cached training rows, so GBT's repeated passes likely spill to disk or recompute partitions, while three or more workers keep the working set in memory. We did not instrument spilling, so this explanation is not verified.
+We therefore added two tasks over all 54.7M requests: a per-request model that predicts each request's output tokens at arrival (about 38.0M training rows) and a per-second series whose label is the token count in the 60~s ending three minutes ahead (21.2M buckets). Table~\ref{tab:emr} and Fig.~\ref{fig:emr} report one run per worker count. ETL throughput grows almost linearly, from 0.32--0.35M rows/s on one worker to 1.32M rows/s on five and 1.48--1.53M on six. The per-second task reaches 2.11$\times$ at three workers and 3.09$\times$ at six; its aggregation stage (27.9--53.4~s) scales least. The per-request task is superlinear: 10.4$\times$ at three workers, 16.2$\times$ at five and 18.9$\times$ at six. On one worker it spends 14,887~s of 15,510~s in training, almost all in GBT (14,732~s). Our interpretation is memory pressure: with one worker there are only two executors of 4.5~GB each for about 38M cached training rows, so GBT's repeated passes likely spill to disk or recompute partitions, while three or more workers keep the working set in memory. We did not instrument spilling, so this explanation is not verified.
 
 \begin{table}[t]
 \caption{EMR scale-out on 54.7M requests: stage times (s) and end-to-end speedup over one worker (one run each)}\label{tab:emr}
@@ -215,6 +215,7 @@ Per-request & 1 & 169.3 & 282.3 & 14,887.3 & 15,510.3 & 1.00 \\
  & 6 & 37.0 & 80.0 & 643.2 & 818.6 & 18.95 \\
 \midrule
 Per-second & 1 & 158.5 & 241.1 & 1,523.1 & 2,537.2 & 1.00 \\
+ & 3 & 70.9 & 99.4 & 737.0 & 1,203.2 & 2.11 \\
  & 4 & 47.7 & 77.4 & 595.0 & 960.2 & 2.64 \\
  & 5 & 40.1 & 65.6 & 534.8 & 863.3 & 2.94 \\
  & 6 & 35.8 & 63.2 & 502.7 & 820.7 & 3.09 \\
