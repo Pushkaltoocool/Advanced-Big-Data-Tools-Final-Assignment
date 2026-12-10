@@ -435,8 +435,9 @@ def main():
     T["total_s"] = time.perf_counter() - t_start
     js = json.dumps(report, indent=2, default=str)
     print(js)
-    spark.sparkContext.parallelize([js], 1).saveAsTextFile(f"{a.output}/report_{a.tag}_{int(time.time())}")
-    if not a.output.startswith("s3"):
+    if a.output.startswith("s3"):
+        spark.sparkContext.parallelize([js], 1).saveAsTextFile(f"{a.output}/report_{a.tag}_{int(time.time())}")
+    else:   # local: plain file (Hadoop's text writer needs winutils on Windows)
         os.makedirs(a.output, exist_ok=True)
         with open(os.path.join(a.output, f"report_{a.tag}.json"), "w") as f:
             f.write(js)
