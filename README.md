@@ -33,7 +33,7 @@ All commands are run from the repository root. Shell snippets use `bash` syntax 
 │   ├── simulate_policies.py      Any trace: reactive / LSTM mean / LSTM q90 / hybrid max(reactive, q90) / oracle
 │   ├── serving/
 │   │   ├── loadgen.py            Concurrency sweep against an OpenAI-compatible server; capacity at SLO
-│   │   ├── replay.py             Closed-loop trace replay with an autoscaling policy (backends: fake, url, ec2)
+│   │   ├── replay.py             Closed-loop trace replay with an autoscaling policy (backends: fake, url, ec2, proc)
 │   │   └── dashboard.py          Live web dashboard for replay runs (FastAPI)
 │   └── figures/
 │       ├── make_figures.py       Figures from the result files (split, accuracy, forecast, scaling, simulation, bigscale)
@@ -371,6 +371,19 @@ Outputs: `out/serving/live_<tag>.json` (updated every trace minute) and `out/ser
 python src/serving/dashboard.py --dir out/serving --port 8050     # open http://127.0.0.1:8050
 ```
 
+### (g2) Real-GPU replicas on a local server (`serving_box/`, `--backend proc`)
+
+The measured serving results use a Linux workstation with 2× AMD Radeon AI PRO R9700 32 GB (gfx1201), Ryzen 9 9950X3D, ROCm, Qwen3.5-9B (BF16 for vLLM, Q4_K_M GGUF for llama.cpp). With `--backend proc`, each replica is a server process pinned to one GPU; starting a replica runs `--proc-cmd` and waits for `/health`, so every cold start is real.
+
+```bash
+# on the GPU server: copy src/ and serving_box/*.sh to ~/inferflow/ (series parquet in data/series_res60/, LSTM .pt in out/local/)
+cp serving_box/*.sh ~/inferflow/ && cd ~/inferflow
+bash coldstart_all.sh                   # cold-start suite: llama.cpp and vLLM, warm and dropped page cache
+nohup bash replay_all.sh > logs/replay_all.log 2>&1 &   # reactive, hybrid, lstm; 60 min each
+```
+
+`serving_box/vllm_replica.sh <gpu> <port>` starts one vLLM container (ROCm image) on one GPU; `replay_all.sh` passes it as `--proc-cmd "bash vllm_replica.sh {gpu} {port}"` with `--proc-stop-cmd "docker rm -f inferflow-vllm-g{gpu}"`, `--gpus 0,1`, `--cap 193784` (vLLM capacity at SLO from `loadgen.py`) and `--peak-replicas 1.4`. Copy `out/serving/live_*.json` back and run the dashboard (step g) to watch or replay the runs.
+
 ### (h) AWS GPU replicas (`aws/gpu/gpu.sh`)
 
 Creates EC2 GPU instances in `ap-northeast-2` tagged `project=inferflow-gpu`, from the latest "Deep Learning Base OSS Nvidia Driver GPU AMI (Ubuntu 24.04)", with a 120 GB gp3 root volume. On first use it creates the key pair `inferflow-gpu` (saved to `~/.ssh/inferflow-gpu.pem`) and a security group `inferflow-gpu` that opens ports 22, 8000 and 8080 to the caller's current public IP only. `setup_replica.sh` (user-data) installs vLLM, downloads `Qwen/Qwen3.5-9B` (served FP8-quantised at load as `qwen3.5-9b` on port 8000 by a systemd unit `vllm.service`), the Q4_K_M GGUF and a llama.cpp CUDA build (under `/opt/llama`); boot milestones go to `/var/log/inferflow-boot.log`. GPU instances are billed while running; an account G-instance vCPU quota is required.
@@ -403,18 +416,20 @@ python src/figures/architecture.py figures/architecture.png
 
 ## 5. Key results
 
-> **TODO (project lead):** fill in the final numbers from `out/` before submission.
+All numbers are from the paper (`paper/inferflow.pdf`); the source files are listed per row.
 
 | Experiment | Metric | Value | Source file |
 |---|---|---|---|
-| Forecast accuracy, BurstGPT (h = 3 min) | MAE vs. persistence, best MLlib / LSTM / LSTM q90 | TODO | `out/emr/acc/`, `out/local/lstm_burstgpt_h3*.json` |
-| Forecast accuracy, Azure code / conv | same | TODO | `out/emr/acc/`, `out/local/lstm_azure_*` |
-| Token vs. request features | GBT vs. request-only GBT MAE | TODO | `out/emr/acc/` |
-| EMR per-minute scaling (1/2/4 workers) | ETL speed-up, end-to-end time | TODO | `out/emr_scaling_median.csv` |
-| EMR scale-out (54.7M requests) | per-request / per-second speed-up | TODO | `out/emr/final/` |
-| Distributed LSTM (DDP) | speed-up at 1/2/4 processes | TODO | `out/local/lstm_distributed_azure_code.json` |
-| Policy simulation | SLO attainment and cost: reactive / mean / q90 / hybrid / oracle | TODO | `out/local/policies_*.json` |
-| Closed-loop replay (Qwen3.5-9B) | TTFT p95, SLO attainment, replica-minutes, cold start | TODO | `out/serving/replay_*.json` |
+| Forecast accuracy, BurstGPT (h = 3 min) | test MAE, tokens/min | persistence 2,800; best = RF (log target) 2,365; LSTM 2,441; LSTM q0.9 4,857 | `out/emr/acc/`, `out/local/lstm_burstgpt_h3*.json` |
+| Forecast accuracy, Azure code / conv | test MAE, 10³ tokens/min | code: persistence 553.4, RF 460.7, LSTM 466.0 · conv: persistence 259.4, LR (log) 236.6, LSTM 339.8 | `out/emr/acc/`, `out/local/lstm_azure_*` |
+| Token vs. request features | GBT MAE reduction with token-aware features | −21.1 % / −1.4 % / −60.5 % (BurstGPT / Azure code / Azure conv) | `out/emr/acc/` |
+| EMR per-minute scaling (1/2/4 workers) | ETL time, end-to-end time | ETL 147.5 → 81.4 → 44.7 s (3.30×); end-to-end ≈ 470–476 s (training-bound) | `out/emr_scaling_median.csv` |
+| EMR scale-out (54.7M requests, 1/3/4/5/6 workers) | end-to-end speedup | per-request 10.4× / 13.7× / 16.2× / 18.9× (3–6 workers); per-second 2.64× / 2.94× / 3.09× (4–6 workers) | `out/emr/final/` |
+| Distributed LSTM (DDP) | training time, MAE at 1/2/4 processes | 63.8 / 53.2 / 39.3 s (1.62×); MAE 455.2k / 453.1k / 452.9k | `out/local/lstm_distributed_azure_code.json` |
+| Policy simulation (h = 3) | SLO attainment, reactive → hybrid | BurstGPT 97.68 → 98.16 %; Azure code 97.45 → 99.61 %; Azure conv 98.53 → 99.46 %; +1.6–4.8 % replica-hours; hybrid ≥ reactive on 248/248 one-hour windows | `out/local/policies_*.json` |
+| Serving Qwen3.5-9B | output tok/s at concurrency 1; capacity at SLO; cold start | laptop CPU 1.46 tok/s (cannot meet SLO); R9700 llama.cpp Q4_K_M 78.9 tok/s, 62,040 tok/min, 0.8 s; R9700 vLLM BF16 38.1 tok/s, 193,784 tok/min, 69 s (79 s with dropped page cache) | `out/serving/profile_*.json`, `out/serving/coldstart_*.tsv` |
+| Closed-loop replay (Qwen3.5-9B, 2× R9700, vLLM) | TTFT p95, SLO attainment, replica-minutes | REPLAY_RESULTS | `out/serving/replay_*.json` |
+
 
 ---
 
