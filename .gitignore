@@ -3,3 +3,10 @@ out/
 __pycache__/
 *.pyc
 spark-warehouse/
+paper/*.aux
+paper/*.log
+paper/*.fls
+paper/*.fdb_latexmk
+paper/*.blg
+paper/*.out
+paper/build.log
