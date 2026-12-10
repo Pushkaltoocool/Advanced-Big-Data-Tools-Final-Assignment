@@ -1,0 +1,58 @@
+{
+  "label": "laptop-igpu-vulkan-q4km",
+  "hw": "Intel Iris Xe (96EU, shared LPDDR4x), llama.cpp b13132 Vulkan, Qwen3.5-9B Q4_K_M, all layers offloaded",
+  "url": "http://127.0.0.1:8081",
+  "model": null,
+  "host": "Pushkal",
+  "in_tok": 256,
+  "out_tok": 64,
+  "duration_s": 60.0,
+  "slo": {
+    "ttft_p95_s": 2.0,
+    "tpot_p95_s": 0.1
+  },
+  "capacity_tok_per_min_at_slo": 0.0,
+  "capacity_concurrency": 0,
+  "peak_tok_per_min": 511.9307303414394,
+  "levels": [
+    {
+      "concurrency": 1,
+      "wall_s": 78.43247800000245,
+      "n_ok": 2,
+      "n_fail": 0,
+      "req_per_s": 0.025499640595314833,
+      "out_tok_per_s": 1.6319769981001493,
+      "total_tok_per_s": 8.312882834072635,
+      "total_tok_per_min": 498.77297004435815,
+      "ttft_p50": 12.341352300001745,
+      "ttft_p95": 14.156657700000142,
+      "tpot_p50": 0.42656326428573627,
+      "tpot_p95": 0.43418419071429754,
+      "e2e_p50": 39.21587295000063,
+      "e2e_p95": 41.5111707149983,
+      "mean_in_tok": 262.0,
+      "errors": [],
+      "meets_slo": false
+    },
+    {
+      "concurrency": 2,
+      "wall_s": 77.70582550000108,
+      "n_ok": 2,
+      "n_fail": 0,
+      "req_per_s": 0.02573809604532124,
+      "out_tok_per_s": 1.6472381469005593,
+      "total_tok_per_s": 8.53217883902399,
+      "total_tok_per_min": 511.9307303414394,
+      "ttft_p50": 41.18546879999849,
+      "ttft_p95": 41.187421620000165,
+      "tpot_p50": 0.579624183333397,
+      "tpot_p95": 0.5796242340477052,
+      "e2e_p50": 77.70315589999882,
+      "e2e_p95": 77.70523085000059,
+      "mean_in_tok": 267.5,
+      "errors": [],
+      "meets_slo": false
+    }
+  ],
+  "ts": "2026-12-10T18:43:08"
+}
