@@ -1,0 +1,32 @@
+{
+  "emr_scaling": [
+    "C:\\Users\\USER\\Documents\\GitHub\\Advanced-Big-Data-Tools-Final-Assignment\\out\\emr\\final\\req_w1\\report_req_w1_r1_1796620442\\part-00000",
+    "C:\\Users\\USER\\Documents\\GitHub\\Advanced-Big-Data-Tools-Final-Assignment\\out\\emr\\final\\req_w3\\report_req_w3_r1_1796920156\\part-00000",
+    "C:\\Users\\USER\\Documents\\GitHub\\Advanced-Big-Data-Tools-Final-Assignment\\out\\emr\\final\\req_w4\\report_req_w4_r1_1796628711\\part-00000",
+    "C:\\Users\\USER\\Documents\\GitHub\\Advanced-Big-Data-Tools-Final-Assignment\\out\\emr\\final\\req_w5\\report_req_w5_r1_1796896591\\part-00000",
+    "C:\\Users\\USER\\Documents\\GitHub\\Advanced-Big-Data-Tools-Final-Assignment\\out\\emr\\final\\sec_w1\\report_sec_w1_r1_1796623004\\part-00000",
+    "C:\\Users\\USER\\Documents\\GitHub\\Advanced-Big-Data-Tools-Final-Assignment\\out\\emr\\final\\sec_w4\\report_sec_w4_r1_1796629696\\part-00000",
+    "C:\\Users\\USER\\Documents\\GitHub\\Advanced-Big-Data-Tools-Final-Assignment\\out\\emr\\final\\sec_w5\\report_sec_w5_r1_1796897480\\part-00000",
+    "C:\\Users\\USER\\Documents\\GitHub\\Advanced-Big-Data-Tools-Final-Assignment\\out\\emr\\final\\sec_w6\\report_sec_w6_r1_1796902195\\part-00000"
+  ],
+  "policies": [
+    "C:\\Users\\USER\\Documents\\GitHub\\Advanced-Big-Data-Tools-Final-Assignment\\out\\local\\policies_azure_code_h3.json",
+    "C:\\Users\\USER\\Documents\\GitHub\\Advanced-Big-Data-Tools-Final-Assignment\\out\\local\\policies_azure_conv_h3.json",
+    "C:\\Users\\USER\\Documents\\GitHub\\Advanced-Big-Data-Tools-Final-Assignment\\out\\local\\policies_burstgpt_h3.json"
+  ],
+  "forecast_q90": [
+    "C:\\Users\\USER\\Documents\\GitHub\\Advanced-Big-Data-Tools-Final-Assignment\\out\\local\\preds_azure_code_lstm.csv",
+    "C:\\Users\\USER\\Documents\\GitHub\\Advanced-Big-Data-Tools-Final-Assignment\\out\\local\\preds_azure_code_lstm_q90.csv"
+  ],
+  "horizon": [
+    "C:\\Users\\USER\\Documents\\GitHub\\Advanced-Big-Data-Tools-Final-Assignment\\out\\local\\policies_azure_code_h3.json",
+    "C:\\Users\\USER\\Documents\\GitHub\\Advanced-Big-Data-Tools-Final-Assignment\\out\\local\\policies_azure_code_h6.json"
+  ],
+  "ddp_scaling": [
+    "C:\\Users\\USER\\Documents\\GitHub\\Advanced-Big-Data-Tools-Final-Assignment\\out\\local\\lstm_distributed_azure_code.json"
+  ],
+  "serving_hw": [
+    "C:\\Users\\USER\\Documents\\GitHub\\Advanced-Big-Data-Tools-Final-Assignment\\out\\serving\\profile_laptop-cpu-llamacpp-q4km.json",
+    "C:\\Users\\USER\\Documents\\GitHub\\Advanced-Big-Data-Tools-Final-Assignment\\out\\serving\\profile_laptop-igpu-vulkan-q4km.json"
+  ]
+}

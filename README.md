@@ -1,0 +1,426 @@
+# InferFlow: Forecasting LLM Token Load for Predictive GPU Autoscaling
+
+Final project, *Advanced Big Data Tools*, Woosong University, Group 03.
+
+InferFlow forecasts per-minute LLM token load and uses the forecasts to autoscale GPU inference replicas. A PySpark pipeline (run locally and on AWS EMR) turns 54,739,888 public LLM requests from the BurstGPT v2.0 and Azure LLM Inference 2024 traces into zero-filled per-minute series, builds leakage-safe features under a strictly chronological 70/15/15 split, and trains Spark MLlib models (Linear Regression, Random Forest, GBT) against persistence and seasonal-naive baselines. A PyTorch LSTM is trained on the same Spark-built series, either with a mean (MSE) objective or as a 0.9-quantile forecaster with the pinball loss, and can also be trained data-parallel through Spark's TorchDistributor. The forecasts drive a trace-driven autoscaling simulator that compares reactive, predictive (mean and q0.9) and hybrid `max(reactive, q90)` policies, and a closed-loop trace-replay controller validates the policies against real Qwen3.5-9B replicas served by vLLM on EC2 GPU instances (or llama.cpp locally).
+
+---
+
+## Contents
+
+1. [Repository layout](#1-repository-layout)
+2. [Datasets](#2-datasets)
+3. [Dependencies and setup](#3-dependencies-and-setup)
+4. [Reproducing the experiments](#4-reproducing-the-experiments)
+5. [Key results](#5-key-results)
+6. [Team and contributions](#6-team-and-contributions)
+
+All commands are run from the repository root. Shell snippets use `bash` syntax (Linux, macOS, or Git Bash / WSL on Windows); the AWS scripts require `bash`.
+
+---
+
+## 1. Repository layout
+
+```
+.
+├── README.md                     this file
+├── requirements.txt              Python dependencies
+├── src/
+│   ├── inferflow_spark.py        Spark ETL, aggregation, features, split, MLlib models, report (local and EMR)
+│   ├── lstm_forecast.py          PyTorch LSTM on the Spark-built series; mean or quantile (pinball) loss; --save-model
+│   ├── lstm_distributed.py       Spark builds LSTM sequences, TorchDistributor runs PyTorch DDP (mp.spawn on Windows)
+│   ├── simulate_autoscaling.py   BurstGPT simulator: static / reactive / predictive (MLlib + LSTM) / oracle
+│   ├── simulate_policies.py      Any trace: reactive / LSTM mean / LSTM q90 / hybrid max(reactive, q90) / oracle
+│   ├── serving/
+│   │   ├── loadgen.py            Concurrency sweep against an OpenAI-compatible server; capacity at SLO
+│   │   ├── replay.py             Closed-loop trace replay with an autoscaling policy (backends: fake, url, ec2)
+│   │   └── dashboard.py          Live web dashboard for replay runs (FastAPI)
+│   └── figures/
+│       ├── make_figures.py       Figures from the result files (split, accuracy, forecast, scaling, simulation, bigscale)
+│       └── architecture.py       AWS architecture diagram
+├── aws/
+│   ├── bootstrap.sh              EMR bootstrap action (installs numpy)
+│   ├── emr_benchmark.sh          Per-minute scaling study: launch / run <N> <cluster-id> / terminate
+│   ├── orchestrate.sh            Runs w2, w4 and the accuracy run (acc_w4) on an existing cluster, syncs, terminates
+│   ├── finish.sh                 Waits for all steps, syncs results, terminates a cluster
+│   ├── run_final.sh              Per-request + per-second runs (all four traces) at 1, 2, 4 workers on one cluster
+│   ├── run_unattended.sh         One self-terminating cluster of N workers with per-step time caps
+│   ├── run_sequence.sh           Runs run_unattended.sh for several worker counts in sequence, with one retry
+│   ├── scale_356.sh              Waits for the w3/w5 clusters, launches w6, syncs results
+│   ├── run_lstm_ddp.sh           Distributed LSTM (TorchDistributor) on a self-terminating EMR cluster
+│   └── gpu/
+│       ├── gpu.sh                EC2 GPU replicas: launch, wait, bake AMI, clone, cold-start timing, list/stop/terminate
+│       └── setup_replica.sh      EC2 user-data: vLLM + Qwen3.5-9B (FP8) + llama.cpp CUDA build + Q4_K_M GGUF
+├── out/                          Committed results (the directory is git-ignored; new outputs are not tracked)
+│   ├── emr/w1, w2, w4/           Per-minute scaling reports (3 repeats per worker count)
+│   ├── emr/acc/                  Accuracy run on 4 workers (all model variants) + simulation.json
+│   ├── emr/final/                Per-request (req_wN) and per-second (sec_wN) scale-out reports
+│   ├── emr_steps.tsv, emr_final_steps.tsv, emr_scaling_median.csv
+│   ├── local/                    LSTM results (mean/q90), policy simulations, distributed-LSTM runs
+│   └── serving/                  Load-generator profiles (laptop CPU and iGPU, llama.cpp)
+├── figures/                      Generated PNG figures
+├── paper/ieee_draft_outline.md   IEEE paper draft
+├── presentation/SCRIPT.md        Progress-review talk script
+└── *.pptx, *.pdf                 Course slides and instructor comments
+```
+
+---
+
+## 2. Datasets
+
+Both traces are public. Download the CSV files and place them, unchanged, in `data/raw/` (git-ignored):
+
+| File | Source | Rows (requests) | Dataset name in the pipeline |
+|---|---|---:|---|
+| `BurstGPT_1.csv` | BurstGPT v2.0, https://github.com/HPMLL/BurstGPT (Releases) | 5,288,173 (files 1 and 2 together) | `burstgpt` |
+| `BurstGPT_2.csv` | same | (included above) | `burstgpt` |
+| `BurstGPT_3.csv` | same | 5,344,021 | `burstgpt_late` (only with `--with-bgp3`) |
+| `AzureLLMInferenceTrace_code_1week.csv` | Azure LLM Inference Trace 2024, https://github.com/Azure/AzurePublicDataset | 16,803,695 | `azure_code` |
+| `AzureLLMInferenceTrace_conv_1week.csv` | same | 27,303,999 | `azure_conv` |
+| **Total** | | **54,739,888** | |
+
+Row counts are the values the Spark job verifies and records under `raw_rows` in every report (e.g. `out/emr/final/req_w1/.../part-00000`). Without `BurstGPT_3.csv` (the default, used for the per-minute accuracy and scaling runs) the total is 49,395,867 requests, about 2.0 GB of CSV.
+
+Notes on the traces, as used by `src/inferflow_spark.py`:
+
+- BurstGPT files 1–2 cover 121 days with relative timestamps (columns `Timestamp`, `Model`, `Request tokens`, `Response tokens`, `Log Type`); failed requests have 0 response tokens. `BurstGPT_3.csv` covers days 225–335 of the same clock and adds `Session ID`; because of the gap it is treated as a separate series.
+- The Azure files cover one week each, with absolute timestamps (`TIMESTAMP`, `ContextTokens`, `GeneratedTokens`).
+
+Expected layout:
+
+```
+data/raw/
+├── BurstGPT_1.csv
+├── BurstGPT_2.csv
+├── BurstGPT_3.csv
+├── AzureLLMInferenceTrace_code_1week.csv
+└── AzureLLMInferenceTrace_conv_1week.csv
+```
+
+**S3 layout used on AWS** (region `ap-northeast-2`). The EMR scripts read and write under one prefix:
+
+```
+s3://<bucket>/inferflow/
+├── raw/            the five CSV files above, unchanged
+├── code/           inferflow_spark.py, lstm_distributed.py, bootstrap scripts (uploaded by the scripts)
+├── out/            w1/, w2/, w4/, acc/, final/req_wN/, final/sec_wN/, lstm_seq/, lstm_ddp/
+└── emr-logs/       EMR cluster logs
+```
+
+Upload the raw data once:
+
+```bash
+aws s3 cp data/raw/ s3://<bucket>/inferflow/raw/ --recursive --region ap-northeast-2
+```
+
+---
+
+## 3. Dependencies and setup
+
+| Component | Needed for |
+|---|---|
+| Python 3.10+ | everything |
+| Java 17 (`JAVA_HOME` set) | local Spark (`inferflow_spark.py`, `lstm_distributed.py`) |
+| Python packages in `requirements.txt`: pyspark, numpy, pandas, pyarrow, torch, matplotlib, aiohttp, fastapi, uvicorn, boto3 | see comments in the file |
+| AWS CLI v2, configured credentials, `bash` | EMR runs (`aws/*.sh`) and GPU replicas (`aws/gpu/gpu.sh`) |
+| llama.cpp (`llama-server`) and/or vLLM | serving profiling and replay against real models |
+| Optional: `diagrams`, `pillow` | `src/figures/architecture.py` only |
+
+```bash
+python -m venv .venv
+source .venv/bin/activate            # Windows PowerShell: .venv\Scripts\Activate.ps1
+pip install -r requirements.txt
+java -version                        # must report 17
+```
+
+On Windows, local Spark also needs `HADOOP_HOME` pointing to a directory with `bin\winutils.exe` matching the Hadoop version of your pyspark build in order to write Parquet. The recorded local runs used pyspark 4.2.0 on an 8-thread laptop; EMR used release `emr-7.12.0` (Spark 3.5.6).
+
+---
+
+## 4. Reproducing the experiments
+
+Outputs go to `out/local/` (local runs), `out/serving/` (serving) and `s3://<bucket>/inferflow/out/` (EMR, synced to `out/emr/` by the scripts). Step (a) must run first: every later local step reads the series and features it writes.
+
+### (a) Local Spark pipeline: ETL, features, MLlib
+
+```bash
+spark-submit --master "local[8]" --driver-memory 12g \
+  src/inferflow_spark.py --input data/raw --output out/local --horizon 3 --tag local8 --save-preds
+```
+
+`--driver-memory` is a suggestion; adjust to your machine. This reads `BurstGPT_1/2.csv` and both Azure files, verifies row counts, builds 60 s buckets, 41 token-aware and 16 request-only features, splits each dataset 70/15/15 by time and trains persistence, seasonal naive, `lr`, `rf`, `gbt`, `gbt_req`, `lr_log`, `rf_log`, `gbt_log`. It writes:
+
+- `out/local/series_res60/` per-minute series (input to the LSTM, simulators, replay, figures)
+- `out/local/features_res60_h3/` feature table with labels
+- `out/local/report_local8.json` metrics and stage timings
+- `out/local/preds_burstgpt_<model>/` test-window predictions for BurstGPT (with `--save-preds`; used by `simulate_autoscaling.py`)
+
+All options of `inferflow_spark.py`:
+
+| Option | Default | Meaning |
+|---|---|---|
+| `--input` | required | directory (or `s3://` prefix) holding the CSV files |
+| `--output` | required | output directory or `s3://` prefix |
+| `--res` | 60 | bucket size in seconds |
+| `--horizon` | 3 | forecast horizon in buckets |
+| `--task` | `series` | `series` (time series) or `requests` (one row per request, predicts its output tokens) |
+| `--models` | all series variants / `lr,lr_log,gbt_log` for requests | comma- or `+`-separated: `lr, rf, gbt, gbt_req, lr_log, rf_log, gbt_log` |
+| `--datasets` | all loaded | comma-separated subset, e.g. `burstgpt,azure_code` |
+| `--with-bgp3` | off | also read `BurstGPT_3.csv` as `burstgpt_late` |
+| `--label-window` | 1 | label = token sum over this many buckets ending at t+h |
+| `--chunk` | 21600 | seconds per time chunk for fine-resolution windows |
+| `--gbt-iter` | 60 | GBT rounds |
+| `--tag` | `run` | run name used in the report file name |
+| `--workers` | 0 | number of core workers, recorded in the report only |
+| `--save-preds` | off | write BurstGPT test predictions per model |
+
+The two scale-out tasks (run on EMR in step (e)) can also be run locally on all 54.7M requests, if memory permits:
+
+```bash
+# one row per request (~38M training rows)
+spark-submit --master "local[8]" --driver-memory 12g src/inferflow_spark.py --input data/raw --output out/local_req \
+  --with-bgp3 --task requests --models lr+lr_log+gbt_log --tag req_local
+# per-second series; label = tokens in the 60 s ending 3 min ahead
+spark-submit --master "local[8]" --driver-memory 12g src/inferflow_spark.py --input data/raw --output out/local_sec \
+  --with-bgp3 --task series --res 1 --horizon 180 --label-window 60 --models lr+lr_log+gbt_log --tag sec_local
+```
+
+### (b) LSTM: mean and quantile forecasts
+
+`lstm_forecast.py` reads `out/local/series_res60/` and `out/local/features_res60_h<h>/` (if that table does not exist it derives the label from the series with the same definition). The committed results used a 30-minute look-back and 30 epochs; these differ from the script defaults (`--lookback 60`, `--epochs 12`) and must be passed explicitly:
+
+```bash
+for ds in burstgpt azure_code azure_conv; do
+  python src/lstm_forecast.py --out out/local --dataset $ds --horizon 3 --lookback 30 --epochs 30
+  python src/lstm_forecast.py --out out/local --dataset $ds --horizon 3 --lookback 30 --epochs 30 --quantile 0.9
+done
+# 6-minute horizon (Azure code)
+python src/lstm_forecast.py --out out/local --dataset azure_code --horizon 6 --lookback 30 --epochs 30
+python src/lstm_forecast.py --out out/local --dataset azure_code --horizon 6 --lookback 30 --epochs 30 --quantile 0.9
+# model used online by the replay controller (step g)
+python src/lstm_forecast.py --out out/local --dataset azure_code --horizon 3 --lookback 30 --epochs 30 --quantile 0.9 --save-model
+```
+
+Options: `--out` (default `out/local`), `--res` (60), `--horizon` (3), `--dataset` (`burstgpt`), `--lookback` (60), `--epochs` (12), `--threads` (8), `--batch` (1024), `--quantile` (none = MSE; e.g. `0.9` = pinball loss), `--device` (`cpu` or `cuda`), `--save-model`.
+
+Outputs per run, in `--out`:
+
+- `lstm_<dataset>_h<h>[_q90][_cuda].json` metrics (MAE, RMSE, R², spike MAE, spike under-prediction, coverage, timings)
+- `preds_<dataset>_lstm[_q90][_h<h>].csv` test-window predictions (the `_h<h>` suffix is omitted for h = 3)
+- with `--save-model`: `model_<dataset>_lstm[_q90]_h<h>.pt` (weights and scalers), e.g. `model_azure_code_lstm_q90_h3.pt`
+
+### (c) Distributed LSTM: Spark + TorchDistributor
+
+Spark builds one row per training sequence (lags via window functions, train-only normalisation), writes Parquet shards to `--work`, and PyTorch DDP (gloo backend) trains the same 2-layer LSTM at each process count in `--procs`.
+
+```bash
+python src/lstm_distributed.py --series out/local/series_res60 --dataset azure_code --procs 1 2 4 \
+  --out out/local/lstm_distributed_azure_code.json
+```
+
+Options: `--series` (`out/local/series_res60`), `--dataset` (`azure_code`), `--work` (`out/local/lstm_seq`), `--lookback` (30), `--horizon` (3), `--epochs` (30), `--batch` (256), `--quantile` (none), `--procs` (1 2 4), `--no-local` (run ranks on Spark executors; cluster only), `--out` (`out/local/lstm_distributed.json`).
+
+Windows: `torchrun`, which TorchDistributor uses in local mode, does not work with the Windows PyTorch wheels (built without libuv). On Windows the script therefore sets `USE_LIBUV=0` and launches the ranks with `torch.multiprocessing.spawn` and an explicit TCP rendezvous instead; the result records `"launcher": "mp.spawn"`. On Linux/macOS and on EMR it uses `TorchDistributor` (`"launcher": "TorchDistributor"`).
+
+On EMR (4 m5.xlarge spot workers, DDP at 1, 2, 4, 8 processes; reads `s3://<bucket>/inferflow/out/acc/series_res60`, so run the accuracy step of (e) first):
+
+```bash
+bash aws/run_lstm_ddp.sh 4                  # env: CORE_BID (default 0.25), PROCS (default "1 2 4 8")
+aws s3 cp s3://<bucket>/inferflow/out/lstm_ddp/lstm_ddp_w4.json out/emr/ --region ap-northeast-2
+```
+
+### (d) Autoscaling policy simulation
+
+**All traces, LSTM-based policies** (`simulate_policies.py`). Needs `preds_<dataset>_lstm[_h<h>].csv` and `preds_<dataset>_lstm_q90[_h<h>].csv` from step (b). The trace is scaled so its test-window peak needs `--peak-replicas` replicas; with no `--cap`/`--profile` the capacity is normalised to 1.0 (the committed runs):
+
+```bash
+python src/simulate_policies.py --out out/local --dataset burstgpt   --horizon 3
+python src/simulate_policies.py --out out/local --dataset azure_code --horizon 3
+python src/simulate_policies.py --out out/local --dataset azure_conv --horizon 3
+python src/simulate_policies.py --out out/local --dataset azure_code --horizon 6
+```
+
+Options: `--out` (`out/local`), `--dataset` (`azure_code`), `--horizon` (3), `--quantile` (90, as an integer percentile), `--headroom` (1.2), `--peak-replicas` (12), `--cap` (tokens/min per replica), `--profile` (a `loadgen.py` report; uses its `capacity_tok_per_min_at_slo`), `--price` (1.237 USD per replica-hour, g5.xlarge on-demand, Seoul). Output: `out/local/policies_<dataset>_h<h>.json`. Policies: reactive, predictive (LSTM mean), predictive (LSTM q90), hybrid `max(reactive, q90)`, oracle.
+
+**BurstGPT, all MLlib models** (`simulate_autoscaling.py`). Needs the `preds_burstgpt_<model>/` directories written with `--save-preds` (step (a), or the EMR accuracy run synced to `out/emr/acc/`) and `preds_burstgpt_lstm.csv`. The committed `out/emr/acc/simulation.json` corresponds to:
+
+```bash
+python src/simulate_autoscaling.py --out out/emr/acc --series out/local \
+  --lstm out/local/preds_burstgpt_lstm.csv --cap 20000 --headroom 1.2
+```
+
+Options: `--out` (directory with `preds_burstgpt_*`; also the output directory), `--cap` (20000 tokens/min per replica), `--lstm` (`out/local/preds_burstgpt_lstm.csv`), `--series` (directory containing `series_res60/`), `--headroom` (1.2). Output: `<out>/simulation.json`.
+
+### (e) AWS EMR scaling runs
+
+Prerequisites: AWS CLI v2 with credentials, EMR default roles (`aws emr create-default-roles`), a default VPC with a default subnet, the raw data in `s3://<bucket>/inferflow/raw/`, and `bash`. All scripts use region `ap-northeast-2`, release `emr-7.12.0`, and `m5.xlarge` for the primary and core nodes (2 executors x 2 cores x 4500 MB per worker, dynamic allocation off). **The bucket name is hard-coded in each script on the `BUCKET=` line; change it to your own bucket before running.**
+
+**Cost and safety.** These scripts create billable resources. `emr_benchmark.sh launch` sets an idle auto-termination policy of 2400 s. `run_unattended.sh` and `run_lstm_ddp.sh` create clusters with `--auto-terminate` (the cluster terminates after its last step) and wrap each step in `timeout` (`REQ_CAP=5400`, `SEC_CAP=2400` seconds; 3600 s for the DDP step), so cost is bounded by start-up time plus the sum of the caps. `run_final.sh` terminates its cluster when done or after `MAX_H` hours (default 6). Spot core workers (`CORE_BID`) can be reclaimed; the per-minute study (ten runs on spot workers) cost about USD 1.50 in total. Check the EMR console after each run, and terminate stray clusters with `bash aws/emr_benchmark.sh terminate <cluster-id>`.
+
+**Per-minute strong scaling (1, 2, 4 workers, 3 repeats each) and the accuracy run** (`out/emr/w1`, `w2`, `w4`, `acc`):
+
+```bash
+bash aws/emr_benchmark.sh launch                 # prints the cluster id; 1 core worker; CORE_BID default 0.25 (spot)
+bash aws/emr_benchmark.sh run 1 <cluster-id>     # 3 repeats (REPS="1 2 3"), models lr+rf+gbt+gbt_req
+bash aws/orchestrate.sh <cluster-id>             # waits, runs w2 and w4, then acc_w4 (all variants, --save-preds),
+                                                 # writes out/emr_steps.tsv, syncs to out/emr/, terminates
+```
+
+`aws/finish.sh <cluster-id>` waits for the remaining steps, syncs and terminates a cluster if a run has to be finished by hand.
+
+**Scale-out on all 54.7M requests** (per-request model and per-second series, `--with-bgp3`; `out/emr/final/`):
+
+```bash
+# 1, 2 and 4 workers on one cluster (on-demand core workers), REPS=1, MAX_H=6, GBT_ITER=60
+bash aws/run_final.sh                            # or: bash aws/run_final.sh <existing-cluster-id>
+
+# one self-terminating cluster per worker count
+bash aws/run_unattended.sh 4                     # both steps (TASKS="req sec") on 4 workers
+CORE_BID=0.25 AZ=ap-northeast-2a bash aws/run_unattended.sh 5
+TASKS=req bash aws/run_unattended.sh 3           # only the per-request step
+
+# several worker counts one after another, one retry each if spot workers are reclaimed, then sync
+bash aws/run_sequence.sh 6 3
+WAIT_FOR=<cluster-id> bash aws/run_sequence.sh 6 # first wait until that cluster has terminated (spot vCPU quota)
+
+# wait for running w3 and w5 clusters, then launch w6 and sync
+bash aws/scale_356.sh <cid-w3> <cid-w5>
+```
+
+Environment variables:
+
+| Variable | Script(s) | Default | Meaning |
+|---|---|---|---|
+| `CORE_BID` | `run_unattended.sh` | `ondemand` | spot bid (USD/h) for core workers, or `ondemand` |
+| `CORE_BID` | `run_sequence.sh`, `scale_356.sh`, `emr_benchmark.sh`, `run_lstm_ddp.sh` | `0.25` | same; passed through to `run_unattended.sh` by the first two |
+| `AZ` | `run_unattended.sh` | `ap-northeast-2a` | availability zone of the default subnet (spot reclaims were frequent in `ap-northeast-2b`) |
+| `TASKS` | `run_unattended.sh` | `"req sec"` | which steps to submit: `req`, `sec` or both |
+| `REQ_CAP`, `SEC_CAP` | `run_unattended.sh` | 5400, 2400 | per-step time cap in seconds |
+| `GBT_ITER` | `run_unattended.sh`, `run_final.sh` | 60 | GBT rounds |
+| `WAIT_FOR` | `run_sequence.sh` | unset | cluster id to wait for before launching |
+| `REPS` | `emr_benchmark.sh` (`"1 2 3"`), `run_final.sh` (1) | see left | repeats per worker count |
+| `MAX_H` | `run_final.sh` | 6 | hard time cap in hours |
+| `PROCS` | `run_lstm_ddp.sh` | `"1 2 4 8"` | DDP process counts |
+
+Results sync to `out/emr/` (`aws s3 sync`, excluding the large `series_res*` and `features_res*` tables, which stay in S3), and step timings to `out/emr_steps.tsv` / `out/emr_final_steps.tsv`.
+
+### (f) Serving profiling with the load generator
+
+`loadgen.py` runs a closed-loop concurrency sweep against any OpenAI-compatible server (`/v1/completions` with streaming, `/health`), records TTFT, TPOT and end-to-end latency, and reports the highest load whose p95 TTFT and p95 TPOT meet the SLO as `capacity_tok_per_min_at_slo`. That number is the per-replica capacity for `simulate_policies.py --profile` and `replay.py --cap`.
+
+**llama.cpp (laptop).** Start `llama-server` with the Qwen3.5-9B Q4_K_M GGUF (`unsloth/Qwen3.5-9B-GGUF`, file `Qwen3.5-9B-Q4_K_M.gguf` on Hugging Face), for example `llama-server -m Qwen3.5-9B-Q4_K_M.gguf --port 8080`, then:
+
+```bash
+python src/serving/loadgen.py --url http://127.0.0.1:8080 --label laptop-cpu-llamacpp-q4km \
+  --conc 1 2 4 --duration 60 --in-tok 256 --out-tok 64 --hw "<hardware description>"
+```
+
+(The committed laptop profiles in `out/serving/` used `--in-tok 256 --out-tok 64 --duration 60` with concurrency 1, 2, 4 on CPU and 1, 2 on the integrated GPU; neither met the default SLO at any level, so their capacity at SLO is 0.)
+
+**vLLM (EC2 GPU replica from step (h)).** vLLM requires the model name; the replicas serve it as `qwen3.5-9b` on port 8000:
+
+```bash
+python src/serving/loadgen.py --url http://<replica-address>:8000 --model qwen3.5-9b \
+  --label g6.xlarge-L4-vllm-fp8 --conc 1 2 4 8 16 32 --duration 60 --in-tok 512 --out-tok 128
+```
+
+Options: `--url` (required), `--model`, `--label` (required; output name), `--conc` (1 2 4 8 16 32), `--duration` (60 s per level), `--in-tok` (512), `--out-tok` (128), `--warmup` (2), `--timeout` (600 s), `--slo-ttft` (2.0 s, p95), `--slo-tpot` (0.10 s/token, p95), `--hw` (free text), `--out` (`out/serving`). Output: `out/serving/profile_<label>.json`.
+
+### (g) Closed-loop trace replay and dashboard
+
+`replay.py` replays a window of a per-minute series (from step (a)) in real time: each trace minute it issues that minute's requests to the least-loaded ready replica, asks the policy how many replicas minute t+h needs, and starts or (after `--cooldown` minutes) drains and stops replicas. Policies: `reactive`, `lstm` (online q-quantile LSTM from `--model`), `hybrid` (max of both). The LSTM model comes from step (b) with `--save-model`.
+
+Pick `--start-b` (a minute index `b` from the series). For example, to print the approximate test window of a dataset:
+
+```bash
+python -c "import glob,pandas as pd; s=pd.concat(pd.read_parquet(p) for p in glob.glob('out/local/series_res60/*.parquet')); s=s[s.dataset=='azure_code']; lo,hi=int(s.b.min()),int(s.b.max()); print('test window b from', lo+int(0.85*(hi-lo)), 'to', hi)"
+```
+
+**fake backend** (no GPUs; in-process FIFO replicas with capacity `--cap` and cold start `--fake-cold-s` seconds). `--minute-s` compresses time; scale `--fake-cold-s` with it (18 s = 3 trace minutes at `--minute-s 6`):
+
+```bash
+for pol in reactive lstm hybrid; do
+  python src/serving/replay.py --policy $pol --dataset azure_code --start-b <b> --minutes 60 \
+    --backend fake --cap 300000 --peak-replicas 3 --max-replicas 4 --minute-s 6 --fake-cold-s 18 \
+    --model out/local/model_azure_code_lstm_q90_h3.pt --tag fake_$pol
+done
+```
+
+**url backend** (always-on servers; "start" only adds a server to the routing set after `/health` answers):
+
+```bash
+python src/serving/replay.py --policy hybrid --dataset azure_code --start-b <b> --minutes 60 \
+  --backend url --urls http://127.0.0.1:8080,http://127.0.0.1:8081 --cap <measured tok/min> --peak-replicas 2
+```
+
+**ec2 backend** (real cold starts: stopped GPU instances from `aws/gpu/gpu.sh clone`, vLLM starts at boot; uses boto3 with your AWS credentials):
+
+```bash
+python src/serving/replay.py --policy hybrid --dataset azure_code --start-b <b> --minutes 90 \
+  --backend ec2 --instances <iid-1>,<iid-2>,<iid-3> --served-model qwen3.5-9b \
+  --cap <capacity_tok_per_min_at_slo from loadgen> --peak-replicas 3 --price <USD per replica-hour> --stop-at-end
+```
+
+Options: `--policy` (required: `reactive|lstm|hybrid`), `--dataset` (`azure_code`), `--start-b` (required), `--minutes` (60), `--series` (`out/local`, directory containing `series_res60/`), `--model` (`out/local/model_azure_code_lstm_q90_h3.pt`), `--horizon` (3; reactive only, the LSTM carries its own), `--cap` (required, tokens/min per replica), `--peak-replicas` (3), `--scale` (overrides the peak-based scaling), `--headroom` (1.2), `--min-replicas` (1), `--max-replicas` (4; fake backend pool size), `--cooldown` (5 minutes), `--minute-s` (60 = real time), `--max-in` (3072), `--max-out` (512), `--timeout` (300 s), `--slo-ttft` (2.0 s), `--price` (0.0), `--backend` (`fake|url|ec2`, default `fake`), `--fake-cold-s` (180), `--urls`, `--instances`, `--region` (`ap-northeast-2`), `--port` (8000), `--served-model`, `--stop-at-end`, `--tag`, `--out` (`out/serving`).
+
+Outputs: `out/serving/live_<tag>.json` (updated every trace minute) and `out/serving/replay_<tag>.json` (summary: TTFT p50/p95/p99, SLO attainment, replica-minutes, GPU cost, measured cold starts; plus per-minute, per-request and replica-event logs).
+
+**Dashboard** (side-by-side view of two runs; reads `live_*.json`; loads Chart.js from a CDN, so the browser needs internet access):
+
+```bash
+python src/serving/dashboard.py --dir out/serving --port 8050     # open http://127.0.0.1:8050
+```
+
+### (h) AWS GPU replicas (`aws/gpu/gpu.sh`)
+
+Creates EC2 GPU instances in `ap-northeast-2` tagged `project=inferflow-gpu`, from the latest "Deep Learning Base OSS Nvidia Driver GPU AMI (Ubuntu 24.04)", with a 120 GB gp3 root volume. On first use it creates the key pair `inferflow-gpu` (saved to `~/.ssh/inferflow-gpu.pem`) and a security group `inferflow-gpu` that opens ports 22, 8000 and 8080 to the caller's current public IP only. `setup_replica.sh` (user-data) installs vLLM, downloads `Qwen/Qwen3.5-9B` (served FP8-quantised at load as `qwen3.5-9b` on port 8000 by a systemd unit `vllm.service`), the Q4_K_M GGUF and a llama.cpp CUDA build (under `/opt/llama`); boot milestones go to `/var/log/inferflow-boot.log`. GPU instances are billed while running; an account G-instance vCPU quota is required.
+
+```bash
+bash aws/gpu/gpu.sh launch [g6.xlarge]          # builder instance; prints the instance id
+bash aws/gpu/gpu.sh wait <iid>                  # until vLLM /health answers; prints the URL (use for loadgen, step f)
+bash aws/gpu/gpu.sh bake <iid>                  # stop + create AMI "inferflow-qwen35-9b-<date>"; prints the AMI id
+bash aws/gpu/gpu.sh clone <ami> 3 [g6.xlarge]   # 3 replicas, warmed once, left stopped; prints iid-1,iid-2,iid-3
+bash aws/gpu/gpu.sh coldstart <iid> 3           # 3 stop/start cycles -> out/serving/coldstart_<iid>.tsv
+bash aws/gpu/gpu.sh ssh <iid> [cmd]
+bash aws/gpu/gpu.sh list
+bash aws/gpu/gpu.sh stopall                     # stop all tagged instances
+bash aws/gpu/gpu.sh terminateall                # terminate all tagged instances (AMI/snapshots are kept; deregister separately)
+```
+
+The comma-separated id list printed by `clone` is the `--instances` argument of `replay.py --backend ec2` (step g).
+
+### (i) Figures
+
+`make_figures.py` writes PNGs to `figures/` and reads: `out/local/series_res60/` (split), `out/emr/acc/report_*` and `out/local/lstm_*_h3.json` (accuracy), `out/local/preds_burstgpt_lstm.csv` and `out/emr/acc/preds_burstgpt_gbt_log/` (forecast), `out/emr/w*/report_*` (scaling; also writes `out/emr_scaling_median.csv`), `out/emr/acc/simulation.json` (simulation), `out/emr/final/*/report_*` (bigscale; needs `sec_w1_r1`, `sec_w4_r1`, `req_w1_r1`, `req_w4_r1`).
+
+```bash
+python src/figures/make_figures.py all            # or any of: split accuracy forecast scaling simulation bigscale
+pip install diagrams pillow                       # only for the architecture diagram
+python src/figures/architecture.py figures/architecture.png
+```
+
+---
+
+## 5. Key results
+
+> **TODO (project lead):** fill in the final numbers from `out/` before submission.
+
+| Experiment | Metric | Value | Source file |
+|---|---|---|---|
+| Forecast accuracy, BurstGPT (h = 3 min) | MAE vs. persistence, best MLlib / LSTM / LSTM q90 | TODO | `out/emr/acc/`, `out/local/lstm_burstgpt_h3*.json` |
+| Forecast accuracy, Azure code / conv | same | TODO | `out/emr/acc/`, `out/local/lstm_azure_*` |
+| Token vs. request features | GBT vs. request-only GBT MAE | TODO | `out/emr/acc/` |
+| EMR per-minute scaling (1/2/4 workers) | ETL speed-up, end-to-end time | TODO | `out/emr_scaling_median.csv` |
+| EMR scale-out (54.7M requests) | per-request / per-second speed-up | TODO | `out/emr/final/` |
+| Distributed LSTM (DDP) | speed-up at 1/2/4 processes | TODO | `out/local/lstm_distributed_azure_code.json` |
+| Policy simulation | SLO attainment and cost: reactive / mean / q90 / hybrid / oracle | TODO | `out/local/policies_*.json` |
+| Closed-loop replay (Qwen3.5-9B) | TTFT p95, SLO attainment, replica-minutes, cold start | TODO | `out/serving/replay_*.json` |
+
+---
+
+## 6. Team and contributions
+
+| Member | Student ID | Contributions |
+|---|---|---|
+| Pushkal Vashist | 202608447 | TODO |
+| Lee Si Jie Joden | 202608439 | TODO |

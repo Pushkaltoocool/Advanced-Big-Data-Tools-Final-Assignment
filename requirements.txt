@@ -1,0 +1,24 @@
+# InferFlow Python dependencies (Python 3.10+). Lower bounds only.
+# Local Spark additionally needs a Java 17 runtime (JAVA_HOME set).
+
+# Spark pipeline, distributed LSTM (TorchDistributor ships with pyspark >= 3.4)
+pyspark>=3.5
+numpy>=1.24
+pandas>=2.0
+pyarrow>=14.0
+
+# LSTM forecaster (CPU wheels are sufficient; CUDA optional via --device cuda)
+torch>=2.1
+
+# Figures
+matplotlib>=3.7
+
+# Serving toolkit: load generator, trace-replay controller, live dashboard
+aiohttp>=3.9
+fastapi>=0.110
+uvicorn>=0.27
+boto3>=1.34
+
+# Optional: only for src/figures/architecture.py (AWS architecture diagram)
+# diagrams>=0.23
+# pillow>=10.0
