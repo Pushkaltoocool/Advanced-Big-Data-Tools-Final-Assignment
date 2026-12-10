@@ -1,0 +1,6 @@
+engine	gpu	rep	page_cache	healthy_s	first_token_s
+vllm	1	1	warm	69.44	69.48
+vllm	1	2	warm	68.43	68.48
+vllm	1	3	warm	68.85	68.9
+vllm	1	1	cold	78.6	78.65
+vllm	1	2	cold	78.03	78.08

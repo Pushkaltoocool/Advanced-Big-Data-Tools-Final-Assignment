@@ -316,7 +316,9 @@ def fig_serving_hw(root):
                         positive=["concurrency", "out_tok_per_s"]).sort_values("concurrency")
         if frame.empty:
             raise ValueError(f"empty serving levels: {path}")
-        profiles.append((data["label"], frame))
+        nice = {"laptop-cpu-llamacpp-q4km": "Laptop CPU, llama.cpp Q4", "laptop-igpu-vulkan-q4km": "Laptop iGPU, llama.cpp Q4",
+                "r9700-llamacpp-q4km": "R9700, llama.cpp Q4", "r9700-vllm-bf16": "R9700, vLLM BF16"}
+        profiles.append((nice.get(data["label"], data["label"]), frame))
     # Reserve space for all profiles, including files added after this script.
     legend_height = .19 * sum(max(1, len(fill(label, 34).splitlines())) for label, _ in profiles) + .15
     height = max(2.65, 2.1 + legend_height)
@@ -333,7 +335,11 @@ def fig_serving_hw(root):
     if max(f.out_tok_per_s.max() for _, f in profiles) / min(f.out_tok_per_s.min() for _, f in profiles) < 10:
         ax.yaxis.set_major_formatter(ScalarFormatter())
         ax.yaxis.set_minor_formatter(ScalarFormatter())
-    ax.set_xticks(sorted(set().union(*(set(frame.concurrency) for _, frame in profiles))))
+    ax.set_xscale("log", base=2)
+    ticks = sorted(set().union(*(set(frame.concurrency) for _, frame in profiles)))
+    ax.set_xticks(ticks)
+    ax.set_xticklabels([str(int(t)) for t in ticks])
+    ax.xaxis.set_minor_locator(plt.NullLocator())
     ax.set_xlabel("Concurrency")
     ax.set_ylabel("Output tokens/s (log scale)")
     ax.margins(y=.2)

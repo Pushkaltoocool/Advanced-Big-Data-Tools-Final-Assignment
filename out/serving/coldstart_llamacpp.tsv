@@ -1,0 +1,6 @@
+engine	gpu	rep	page_cache	healthy_s	first_token_s
+llamacpp	0	1	warm	0.82	0.84
+llamacpp	0	2	warm	0.82	0.84
+llamacpp	0	3	warm	0.82	0.84
+llamacpp	0	1	cold	3.3	3.32
+llamacpp	0	2	cold	3.29	3.31
