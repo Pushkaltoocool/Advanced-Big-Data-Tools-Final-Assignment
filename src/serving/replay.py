@@ -17,6 +17,7 @@ Backends
   ec2   --instances i-a,i-b,...  stopped GPU instances whose vLLM server starts at boot
   url   --urls http://..,..      always-on servers; "start" only adds them to the routing set
   fake  in-process FIFO servers with capacity --cap and cold start --fake-cold-s (dry runs)
+  proc  --proc-cmd "<server cmd with {port} {gpu}>" --gpus 0,1   one server process per GPU on this host
 
   python src/serving/replay.py --policy hybrid --dataset azure_code --start-b 28597600 \
       --minutes 90 --backend ec2 --instances i-..,i-..,i-.. --cap 300000 --peak-replicas 3
@@ -177,6 +178,41 @@ class Ec2Replica(HttpReplica):
         await loop.run_in_executor(None, lambda: self.ec2.stop_instances(InstanceIds=[self.iid]))
 
 
+class ProcReplica(HttpReplica):
+    """A model server process pinned to one GPU on this host (llama.cpp or vLLM). start = launch the
+    process and wait for /health (real cold start: process + weight load + warm-up); stop = terminate."""
+
+    def __init__(self, name, cmd, gpu, port, model, logdir):
+        super().__init__(name, f"http://127.0.0.1:{port}", model)
+        self.cmd, self.gpu, self.port, self.logdir, self.proc = cmd, gpu, port, logdir, None
+
+    async def start(self, session):
+        self.state, self.t_start = "starting", time.time(); self.log("start", gpu=self.gpu)
+        env = dict(os.environ, HIP_VISIBLE_DEVICES=str(self.gpu), ROCR_VISIBLE_DEVICES=str(self.gpu),
+                   CUDA_VISIBLE_DEVICES=str(self.gpu))
+        cmd = self.cmd.format(port=self.port, gpu=self.gpu, name=self.name)
+        fh = open(os.path.join(self.logdir, f"{self.name}_{int(self.t_start)}.log"), "w")
+        self.proc = await asyncio.create_subprocess_shell(cmd, env=env, stdout=fh, stderr=asyncio.subprocess.STDOUT,
+                                                          start_new_session=True)
+        ok = await self.wait_healthy(session)
+        self.state, self.t_ready = ("ready" if ok else "off"), time.time()
+        self.log("ready" if ok else "failed", cold_s=self.t_ready - self.t_start)
+
+    async def stop(self):
+        self.state = "off"; self.log("stop")
+        if self.proc and self.proc.returncode is None:
+            import signal
+            try:
+                os.killpg(self.proc.pid, signal.SIGTERM)
+                await asyncio.wait_for(self.proc.wait(), 60)
+            except (asyncio.TimeoutError, ProcessLookupError):
+                try:
+                    os.killpg(self.proc.pid, signal.SIGKILL)
+                except ProcessLookupError:
+                    pass
+        self.log("stopped")
+
+
 WORDS = ("token load forecast replica cold start spark cluster stream batch latency request window "
          "minute second trace burst queue model weight memory cache prefill decode schedule").split()
 
@@ -196,6 +232,10 @@ async def main_async(a):
         pool = [FakeReplica(f"r{i}", a.cap * 60.0 / a.minute_s, a.fake_cold_s) for i in range(a.max_replicas)]  # cap per trace minute
     elif a.backend == "url":
         pool = [UrlReplica(f"r{i}", u, a.served_model) for i, u in enumerate(a.urls.split(","))]
+    elif a.backend == "proc":
+        os.makedirs(a.proc_logdir, exist_ok=True)
+        pool = [ProcReplica(f"r{i}", a.proc_cmd, g, a.base_port + i, a.served_model, a.proc_logdir)
+                for i, g in enumerate(a.gpus.split(","))]
     else:
         pool = [Ec2Replica(f"r{i}", iid, a.region, a.port, a.served_model) for i, iid in enumerate(a.instances.split(","))]
 
@@ -342,13 +382,17 @@ def main():
     p.add_argument("--timeout", type=float, default=300)
     p.add_argument("--slo-ttft", type=float, default=2.0)
     p.add_argument("--price", type=float, default=0.0, help="USD per replica-hour")
-    p.add_argument("--backend", choices=["fake", "url", "ec2"], default="fake")
+    p.add_argument("--backend", choices=["fake", "url", "ec2", "proc"], default="fake")
     p.add_argument("--fake-cold-s", type=float, default=180)
     p.add_argument("--urls", default="")
     p.add_argument("--instances", default="")
     p.add_argument("--region", default="ap-northeast-2")
     p.add_argument("--port", type=int, default=8000)
     p.add_argument("--served-model", default=None)
+    p.add_argument("--proc-cmd", default="", help="server command; {port}, {gpu}, {name} are substituted")
+    p.add_argument("--gpus", default="0,1", help="proc backend: one replica per listed GPU")
+    p.add_argument("--base-port", type=int, default=8100)
+    p.add_argument("--proc-logdir", default="out/serving/replica_logs")
     p.add_argument("--stop-at-end", action="store_true")
     p.add_argument("--tag", default=None)
     p.add_argument("--out", default="out/serving")
