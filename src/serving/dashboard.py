@@ -61,7 +61,9 @@ function draw(id,run){const c=charts[id];if(!run){return}
 async function tick(){const runs=await (await fetch('api/runs')).json();
  for(const s of ['a','b']){const sel=document.getElementById(s),cur=sel.value;
   sel.innerHTML=runs.map(r=>`<option ${r===cur?'selected':''}>${r}</option>`).join('');
-  if(!cur&&runs.length)sel.value=runs[s==='a'?0:Math.min(1,runs.length-1)];}
+  const want=new URLSearchParams(location.search).get(s);   // ?a=<run>&b=<run> picks the panels
+  if(!cur&&want&&runs.includes(want))sel.value=want;
+  else if(!cur&&runs.length)sel.value=runs[s==='a'?0:Math.min(1,runs.length-1)];}
  for(const [s,id] of [['a','colA'],['b','colB']]){const v=document.getElementById(s).value;
   if(v)draw(id,await (await fetch('api/run/'+encodeURIComponent(v))).json());}}
 setup('colA');setup('colB');tick();setInterval(tick,3000);

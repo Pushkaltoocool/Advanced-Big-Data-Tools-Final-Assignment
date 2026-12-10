@@ -791,37 +791,18 @@ one-line interpretation of whether the simulated ordering holds.
 
     # 17 ── Live demo ------------------------------------------------------------------------------
     s = d.slide(
-        "Live demo: the dashboard shows load, capacity and forecast minute by minute",
+        "Live demo: on real GPUs the hybrid holds its decision while reactive scaling flaps",
         """
-Now a short live demo. The replay controller writes its state every trace minute, and a small FastAPI dashboard reads
-those files and draws them. Watch three things. First, the top chart: the actual token load, the capacity of the ready
-replicas, and the forecast. With reactive scaling you will see capacity follow load with a delay; with the hybrid the
-capacity rises before the ramp. Second, the replica count, including replicas that are still cold-starting. Third,
-the p95 time to first token against the 2-second SLO line; the KPI tiles show the share of minutes within the SLO and
-the worst p95. If the live GPU run is not available in the room, we show the recorded run from the same files.
-""")
-    box(s, LM, TOP + 0.2, 5.5, 2.3, "Run it", [
-        "python src/serving/dashboard.py --dir out/serving --port 8050",
-        "open http://127.0.0.1:8050",
-    ], hsize=20, bsize=16)
-    bullets(s, LM, TOP + 2.8, 5.5, 2.4, [
-        "Reads out/serving/live_*.json, written every trace minute",
-        "Fallback: recorded run from the same files",
-    ], size=16, gap=10)
-    # mock dashboard panels
-    px, pw = LM + 5.9, 6.2
-    rect(s, px, TOP + 0.2, pw, 5.05, CARD, LINE, MSO_SHAPE.ROUNDED_RECTANGLE)
-    panels = [("Token load vs capacity vs forecast", ACCENT), ("Replicas (ready / starting)", INK),
-              ("p95 TTFT vs 2 s SLO", WARN)]
-    for i, (lab, col) in enumerate(panels):
-        yy = TOP + 0.4 + i * 1.6
-        rect(s, px + 0.2, yy, pw - 0.4, 1.4, WHITE, LINE)
-        rect(s, px + 0.2, yy, 0.08, 1.4, col)
-        text(s, px + 0.4, yy + 0.05, pw - 0.7, 0.45, [dict(t=lab, size=16, bold=True, color=col)])
-        text(s, px + 0.4, yy + 0.55, pw - 0.7, 0.75,
-             [dict(t=["what to watch: capacity rises before the ramp with hybrid",
-                      "includes replicas still cold-starting",
-                      "KPI tiles: % minutes within SLO, worst p95"][i], size=14, color=MUTED)])
+This is our dashboard on the real runs from the two R9700 GPUs, reactive on the left and hybrid on the right, same
+60-minute Azure code window, same load. Top: token load, the capacity of ready replicas and, for the hybrid, the LSTM's
+0.9-quantile forecast three minutes ahead, which runs online inside the controller. Middle: ready replicas, replicas
+cold-starting, and the dotted line is what the policy asks for. Bottom: p95 time to first token against the 2 second SLO.
+Both scale to the second GPU at minute 19; it takes 69 seconds to become ready, and you can see the latency bump while it
+starts. The difference is in the dotted line: reactive scaling changes its mind eleven times and only the five-minute
+cooldown stops it from actually flapping; the hybrid changes three times because the quantile forecast keeps it up
+through the noisy minutes. Now let me show it live: the controller with simulated replicas and the same code.
+""", subtitle="Recorded runs on 2 × R9700 (vLLM, Qwen3.5-9B) · python src/serving/dashboard.py → http://127.0.0.1:8050")
+    image(s, "evidence/dashboard_reactive_vs_hybrid", LM, TOP + 0.05, CW, 5.25)
 
     # 18 ── Key insight -----------------------------------------------------------------------------
     s = d.slide(
