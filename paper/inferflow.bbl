@@ -22,20 +22,19 @@
 \BIBdecl
 
 \bibitem{kwon2023vllm}
-W.~Kwon, Z.~Li, S.~Zhuang, Y.~Sheng, L.~Zheng, C.~H. Yu, J.~E. Gonzalez,
-  H.~Zhang, and I.~Stoica, ``Efficient memory management for large language
-  model serving with {PagedAttention},'' in \emph{Proc. 29th ACM Symp.
-  Operating Systems Principles (SOSP)}, 2023, pp. 611--626.
+W.~Kwon \emph{et~al.}, ``Efficient memory management for large language model
+  serving with {PagedAttention},'' in \emph{Proc. 29th ACM Symp. Operating
+  Systems Principles (SOSP)}, 2023, pp. 611--626.
 
 \bibitem{fu2024serverlessllm}
-Y.~Fu, L.~Xue, Y.~Huang, A.-O. Brabete, D.~Ustiugov, Y.~Patel, and L.~Mai,
-  ``{ServerlessLLM}: Low-latency serverless inference for large language
-  models,'' in \emph{Proc. 18th USENIX Symp. Operating Systems Design and
-  Implementation (OSDI)}, 2024.
+Y.~Fu \emph{et~al.}, ``{ServerlessLLM}: Low-latency serverless inference for
+  large language models,'' in \emph{Proc. 18th USENIX Symp. Operating Systems
+  Design and Implementation (OSDI)}, 2024.
 
 \bibitem{ahmadpanah2026}
-Ahmadpanah, Sahafi, and Erfani, ``{\TBD{verify title and author initials via
-  DOI}},'' \emph{IEEE Access}, vol.~14, 2026.
+S.~H. Ahmadpanah, A.~Sahafi, and S.~H. Erfani, ``Context-aware autoscaling for
+  cost-efficient large language model inference with prefix cache
+  integration,'' \emph{IEEE Access}, vol.~14, pp. 46\,024--46\,035, 2026.
 
 \bibitem{jaiswal2025sageserve}
 S.~Jaiswal \emph{et~al.}, ``{SageServe}: Optimizing {LLM} serving on cloud data
@@ -82,23 +81,18 @@ D.~Salinas, V.~Flunkert, J.~Gasthaus, and T.~Januschowski, ``{DeepAR}:
   \emph{Int. J. Forecasting}, vol.~36, no.~3, pp. 1181--1191, 2020.
 
 \bibitem{zaharia2012rdd}
-M.~Zaharia, M.~Chowdhury, T.~Das, A.~Dave, J.~Ma, M.~McCauley, M.~J. Franklin,
-  S.~Shenker, and I.~Stoica, ``Resilient distributed datasets: A fault-tolerant
+M.~Zaharia \emph{et~al.}, ``Resilient distributed datasets: A fault-tolerant
   abstraction for in-memory cluster computing,'' in \emph{Proc. 9th USENIX
   Symp. Networked Systems Design and Implementation (NSDI)}, 2012, pp. 15--28.
 
 \bibitem{armbrust2015sparksql}
-M.~Armbrust, R.~S. Xin, C.~Lian, Y.~Huai, D.~Liu, J.~K. Bradley, X.~Meng,
-  T.~Kaftan, M.~J. Franklin, A.~Ghodsi, and M.~Zaharia, ``{Spark SQL}:
-  Relational data processing in {Spark},'' in \emph{Proc. ACM SIGMOD Int. Conf.
-  Management of Data}, 2015, pp. 1383--1394.
+M.~Armbrust \emph{et~al.}, ``{Spark SQL}: Relational data processing in
+  {Spark},'' in \emph{Proc. ACM SIGMOD Int. Conf. Management of Data}, 2015,
+  pp. 1383--1394.
 
 \bibitem{meng2016mllib}
-X.~Meng, J.~Bradley, B.~Yavuz, E.~Sparks, S.~Venkataraman, D.~Liu, J.~Freeman,
-  D.~B. Tsai, M.~Amde, S.~Owen, D.~Xin, R.~Xin, M.~J. Franklin, R.~Zadeh,
-  M.~Zaharia, and A.~Talwalkar, ``{MLlib}: Machine learning in {Apache
-  Spark},'' \emph{J. Machine Learning Research}, vol.~17, no.~34, pp. 1--7,
-  2016.
+X.~Meng \emph{et~al.}, ``{MLlib}: Machine learning in {Apache Spark},''
+  \emph{J. Machine Learning Research}, vol.~17, no.~34, pp. 1--7, 2016.
 
 \bibitem{paszke2019pytorch}
 A.~Paszke \emph{et~al.}, ``{PyTorch}: An imperative style, high-performance
@@ -106,10 +100,9 @@ A.~Paszke \emph{et~al.}, ``{PyTorch}: An imperative style, high-performance
   Systems 32 (NeurIPS)}, 2019, pp. 8024--8035.
 
 \bibitem{li2020ddp}
-S.~Li, Y.~Zhao, R.~Varma, O.~Salpekar, P.~Noordhuis, T.~Li, A.~Paszke,
-  J.~Smith, B.~Vaughan, P.~Damania, and S.~Chintala, ``{PyTorch} distributed:
-  Experiences on accelerating data parallel training,'' \emph{Proc. VLDB
-  Endowment}, vol.~13, no.~12, pp. 3005--3018, 2020.
+S.~Li \emph{et~al.}, ``{PyTorch} distributed: Experiences on accelerating data
+  parallel training,'' \emph{Proc. VLDB Endowment}, vol.~13, no.~12, pp.
+  3005--3018, 2020.
 
 \bibitem{azuretrace}
 {Microsoft Azure}, ``Azure {LLM} inference trace 2024 ({AzurePublicDataset}),''

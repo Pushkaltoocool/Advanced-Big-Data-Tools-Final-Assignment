@@ -1,0 +1,17 @@
+config,dataset,quantile,train_s,mae,rmse,r2,device,torch,cudnn
+"R9700 GPU, MIOpen LSTM",azure_code,0.9,12.21,6559938.0,7641516.0,-2.4945,AMD Radeon AI PRO R9700,2.11.0+rocm10.0,
+"R9700 GPU, native LSTM kernels",azure_code,0.9,5.26,913849.6,1196322.1,0.9144,AMD Radeon AI PRO R9700,2.11.0+rocm10.0,False
+"Ryzen 9 9950X3D CPU, 16 threads",azure_code,0.9,6.4,869400.9,1140210.5,0.9222,cpu,2.15.0+cpu,
+"Ryzen 9 9950X3D CPU, 8 threads",azure_code,0.9,6.11,869400.8,1140210.5,0.9222,cpu,2.15.0+cpu,
+"R9700 GPU, MIOpen LSTM",azure_code,mean,13.06,3685362.2,5138878.0,-0.5804,AMD Radeon AI PRO R9700,2.11.0+rocm10.0,
+"R9700 GPU, native LSTM kernels",azure_code,mean,5.08,463540.4,644361.9,0.9752,AMD Radeon AI PRO R9700,2.11.0+rocm10.0,False
+"Ryzen 9 9950X3D CPU, 16 threads",azure_code,mean,5.98,472605.3,660198.3,0.9739,cpu,2.15.0+cpu,
+"Ryzen 9 9950X3D CPU, 8 threads",azure_code,mean,5.9,472605.2,660198.3,0.9739,cpu,2.15.0+cpu,
+"R9700 GPU, MIOpen LSTM",burstgpt,0.9,67.84,36887.9,37331.7,-11.8609,AMD Radeon AI PRO R9700,2.11.0+rocm10.0,
+"R9700 GPU, native LSTM kernels",burstgpt,0.9,65.23,4816.6,14419.3,-0.9187,AMD Radeon AI PRO R9700,2.11.0+rocm10.0,False
+"Ryzen 9 9950X3D CPU, 16 threads",burstgpt,0.9,128.55,5098.2,15259.1,-1.1487,cpu,2.15.0+cpu,
+"Ryzen 9 9950X3D CPU, 8 threads",burstgpt,0.9,119.86,5309.5,15556.9,-1.2334,cpu,2.15.0+cpu,
+"R9700 GPU, MIOpen LSTM",burstgpt,mean,73.32,3019.9,10659.7,-0.0486,AMD Radeon AI PRO R9700,2.11.0+rocm10.0,
+"R9700 GPU, native LSTM kernels",burstgpt,mean,71.34,2381.9,10033.5,0.071,AMD Radeon AI PRO R9700,2.11.0+rocm10.0,False
+"Ryzen 9 9950X3D CPU, 16 threads",burstgpt,mean,127.88,2391.0,10140.8,0.051,cpu,2.15.0+cpu,
+"Ryzen 9 9950X3D CPU, 8 threads",burstgpt,mean,123.2,2386.8,10122.2,0.0545,cpu,2.15.0+cpu,

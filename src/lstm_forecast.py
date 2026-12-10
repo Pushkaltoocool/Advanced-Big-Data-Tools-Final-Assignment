@@ -74,11 +74,15 @@ def main():
     p.add_argument("--batch", type=int, default=1024)
     p.add_argument("--quantile", type=float, default=None, help="pinball-loss quantile (e.g. 0.9); default MSE")
     p.add_argument("--device", default="cpu", help="cpu | cuda")
+    p.add_argument("--no-cudnn", action="store_true",
+                   help="use PyTorch's native LSTM kernels instead of cuDNN/MIOpen (the MIOpen LSTM did not train on RDNA4)")
     p.add_argument("--save-model", action="store_true", help="write model + scalers for online use")
     a = p.parse_args()
     torch.manual_seed(7); np.random.seed(7)
     torch.set_num_threads(a.threads)
     dev = torch.device(a.device)
+    if a.no_cudnn:
+        torch.backends.cudnn.enabled = False
 
     s, f = load(a.out, a.res, a.horizon, a.dataset)
     X, y, pos, b, tok_now = windows(s, f, a.lookback, a.horizon, a.res)
@@ -146,7 +150,7 @@ def main():
            "train_s": train_s, "infer_s": infer_s, "infer_rows_per_s": len(tei) / infer_s,
            "train_rows_per_s": tr.sum() * a.epochs / train_s, "epochs": a.epochs, "val_mae_hist": hist,
            "lookback": a.lookback, "params": sum(p.numel() for p in net.parameters()),
-           "device": a.device if dev.type == "cpu" else torch.cuda.get_device_name(0), "threads": a.threads,
+           "device": a.device if dev.type == "cpu" else torch.cuda.get_device_name(0), "threads": a.threads, "cudnn": torch.backends.cudnn.enabled,
            "torch": torch.__version__}
     print(json.dumps({k: v for k, v in res.items() if k != "val_mae_hist"}, indent=2))
     dtag = "" if dev.type == "cpu" else "_cuda"

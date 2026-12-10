@@ -446,7 +446,8 @@ All numbers are from the paper (`paper/inferflow.pdf`); the source files are lis
 | Distributed LSTM (DDP) | training time, MAE at 1/2/4 processes | 63.8 / 53.2 / 39.3 s (1.62×); MAE 455.2k / 453.1k / 452.9k | `out/local/lstm_distributed_azure_code.json` |
 | Policy simulation (h = 3) | SLO attainment, reactive → hybrid | BurstGPT 97.68 → 98.16 %; Azure code 97.45 → 99.61 %; Azure conv 98.53 → 99.46 %; +1.6–4.8 % replica-hours; hybrid ≥ reactive on 248/248 one-hour windows | `out/local/policies_*.json` |
 | Serving Qwen3.5-9B | output tok/s at concurrency 1; capacity at SLO; cold start | laptop CPU 1.46 tok/s (cannot meet SLO); R9700 llama.cpp Q4_K_M 78.9 tok/s, 62,040 tok/min, 0.8 s; R9700 vLLM BF16 38.1 tok/s, 193,784 tok/min, 69 s (79 s with dropped page cache) | `out/serving/profile_*.json`, `out/serving/coldstart_*.tsv` |
-| Closed-loop replay (Qwen3.5-9B, 2× R9700, vLLM) | TTFT p95, SLO attainment, replica-minutes | REPLAY_RESULTS | `out/serving/replay_*.json` |
+| Closed-loop replay (Qwen3.5-9B, 2× R9700, vLLM) | TTFT p95, SLO attainment, replica-minutes | 3,927 requests, 60 min Azure-code replay: fixed 1 GPU 99.54% within SLO (p95 1.32 s, 60 replica-min); reactive 100% (p95 0.77 s, 101 rmin, 11 decision changes); LSTM q0.9 99.97% (p95 0.78 s, 98 rmin, 2nd GPU at min 22); hybrid 100% (p95 0.78 s, 101 rmin, 3 changes); real cold start 69–70 s | `out/serving/replay_*.json` |
+| LSTM training, CPU vs GPU (Ryzen 9 9950X3D vs 1× R9700, ROCm) | train time, test MAE/RMSE at h = 3 | BurstGPT: GPU 71.3 s vs CPU 123.2 s (1.7×), MAE 2,382 vs 2,387; Azure code: 5.1 s vs 5.9 s (1.16×), MAE 464k vs 473k; 16 threads no faster than 8; MIOpen LSTM kernels did not train (Azure MAE 3.7M), so `--no-cudnn` is needed on RDNA4 | `out/lstm_hw/lstm_hw.csv` |
 
 
 ---

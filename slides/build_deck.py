@@ -4,7 +4,7 @@
 
 All numbers come from paper/inferflow.tex (and the serving measurements listed in
 the task brief). Closed-loop replay results are not available yet and appear as
-the visible placeholder [[REPLAY]]; individual contributions appear as [[CONTRIB]].
+the visible placeholder [[CONTRIB]] for individual contributions.
 The script runs a rough text-fit check and exits non-zero if any text box is
 likely to overflow its bounds.
 """
@@ -269,26 +269,25 @@ def build():
     text(s, SW - 2.1, 7.05, 1.5, 0.35, [dict(t="1", size=11, color=MUTED, bold=True)], align=PP_ALIGN.RIGHT)
     s.notes_slide.notes_text_frame.text = (
         "Good morning. We are Group 03, Pushkal Vashist and Lee Si Jie Joden. Our project is InferFlow: "
-        "we use Spark on AWS EMR to forecast the token load of large language model services, and we use "
-        "those forecasts to decide how many GPU replicas to run. In the next twenty minutes we will show the "
-        "research gap, the distributed pipeline, our forecasting results, the scaling study on EMR, real GPU "
-        "serving measurements, and the one finding we think matters most: a more accurate forecast does not "
-        "automatically give a better autoscaler. Everything is reproducible from the repository linked here.")
+        "we use Spark on AWS EMR to forecast the token load of large language model services, and use "
+        "those forecasts to decide how many GPU replicas to run. We will cover the research gap, the "
+        "distributed pipeline, forecasting results, the EMR scaling study, real GPU serving, and our main "
+        "finding: a more accurate forecast does not automatically give a better autoscaler. Everything is "
+        "reproducible from the repository linked here.")
 
     # 2 ── Problem + research gap ----------------------------------------------
     s = d.slide(
         "A GPU replica is always one cold start late — and no public study tests what the forecast does to autoscaling",
         """
-Why is this a problem? Two properties make LLM serving harder to autoscale than a normal web service.
-First, the work of a request is its prompt and output tokens, so GPU demand follows token load, not the
-request count. Second, a new replica must start a server process and load gigabytes of weights before it
-can serve; on our own GPUs vLLM takes about 69 seconds. A reactive autoscaler sizes the fleet from the load
-it sees now, so it is always one cold start late. Scaling has to act on a forecast.
-The gap: published LLM autoscalers either react to observed token load, or forecast inside a proprietary
+Two properties make LLM serving harder to autoscale than a normal web service. First, a request's work is
+its prompt and output tokens, so GPU demand follows token load, not request count. Second, a new replica
+must start a server and load gigabytes of weights before it can serve; on our GPUs vLLM takes about 69
+seconds. A reactive autoscaler sizes the fleet from current load, so it is always one cold start late.
+Scaling has to act on a forecast.
+The gap: published LLM autoscalers either react to observed token load or forecast inside a proprietary
 platform. We found no public study that compares distributed big-data learners with a deep sequence model
-on public LLM token traces under a leakage-free split, that asks what the forecast's loss function does to
-the autoscaling outcome, or that reports the cost of running such a pipeline at scale. Those three points are
-exactly what InferFlow addresses.
+on public token traces under a leakage-free split, that asks what the forecast's loss function does to
+autoscaling, or that reports what such a pipeline costs at scale. InferFlow addresses all three.
 """, subtitle="Problem (left) and research gap (right)")
     box(s, LM, TOP + 0.15, 5.6, 5.0, "The problem", [
         "GPU demand follows tokens (prefill + decode), not request count.",
@@ -307,14 +306,13 @@ exactly what InferFlow addresses.
     s = d.slide(
         "One PySpark pipeline turns 54.7M public LLM requests into token-load series",
         """
-This is the data path. The raw traces are BurstGPT and the Azure LLM Inference 2024 traces, 54.7 million
-requests in total, stored unchanged in S3. One PySpark script runs both on a laptop in local mode and on EMR.
-Step one unifies both trace families to one schema and verifies row counts. Step two buckets requests into
-60-second intervals and zero-fills empty minutes from a generated grid, so a lag of k really means k minutes.
-Step three builds 41 token-aware features: lags, rolling mean, standard deviation and maximum, time of day,
-and the load one day earlier; we also keep 16 request-only features for an ablation. From there, MLlib models
-train directly on the Spark DataFrames, and the LSTM path leaves Spark through Parquet. All data-parallel work
-is DataFrames; Catalyst compiles it into RDD stages partitioned across executors.
+The raw traces are BurstGPT and the Azure LLM Inference 2024 traces, 54.7 million requests, stored
+unchanged in S3. One PySpark script runs both on a laptop and on EMR. Step one unifies both trace families
+to one schema and verifies row counts. Step two buckets requests into 60-second intervals and zero-fills
+empty minutes, so a lag of k really means k minutes. Step three builds 41 token-aware features: lags,
+rolling statistics, time of day, and the load one day earlier; plus 16 request-only features for an
+ablation. MLlib models train directly on the DataFrames, and the LSTM path leaves Spark through Parquet.
+All data-parallel work is DataFrames, which Catalyst compiles into RDD stages across executors.
 """)
     steps = [
         ("Amazon S3", "raw CSV traces\n54.7M requests"),
@@ -350,15 +348,14 @@ is DataFrames; Catalyst compiles it into RDD stages partitioned across executors
     s = d.slide(
         "A strictly chronological 70/15/15 split keeps the test window unseen",
         """
-To avoid leakage we split each series strictly by time: the first 70 percent of minutes for training, the
-next 15 percent for validation, and the last 15 percent for testing. Every window feature looks backwards
-only, so no test information reaches training. The forecast target is the token load h minutes ahead, where
-h equals the replica cold start: three minutes in the main experiments and six as a sensitivity check.
-We compare five families. Persistence copies the current minute; that is exactly what a reactive autoscaler
-assumes. Seasonal naive uses the same minute one day earlier. Then three Spark MLlib models, linear
-regression, random forest and gradient-boosted trees, each with a raw and a log target, and a request-only
-GBT ablation. Finally a two-layer PyTorch LSTM with a 30-minute look-back. One caveat: BurstGPT's test
-window is a regime shift, about 3 thousand tokens per minute versus 15 thousand in training.
+To avoid leakage we split each series strictly by time: 70 percent of minutes for training, 15 for
+validation, the last 15 for testing. Every feature looks backwards only. The target is the token load h
+minutes ahead, where h equals the cold start: three minutes in the main experiments, six as a sensitivity check.
+We compare five families. Persistence copies the current minute, exactly what a reactive autoscaler
+assumes. Seasonal naive uses the same minute one day earlier. Three Spark MLlib models, linear regression,
+random forest and gradient-boosted trees, each with a raw and a log target, plus a request-only GBT
+ablation. And a two-layer PyTorch LSTM with a 30-minute look-back. One caveat: BurstGPT's test window is a
+regime shift, about 3 thousand tokens per minute versus 15 thousand in training.
 """)
     y0 = TOP + 0.2
     segs = [(0.70, "Train 70%", ACCENT), (0.15, "Val 15%", RGBColor(0x5B, 0xA4, 0xBC)),
@@ -392,15 +389,14 @@ window is a regime shift, about 3 thousand tokens per minute versus 15 thousand 
     s = d.slide(
         "Spark builds the LSTM sequences; TorchDistributor trains them with PyTorch DDP",
         """
-Here is how the LSTM runs distributed. PyTorch is an external library, so Spark prepares its input and the two
-systems meet at a Parquet boundary. First, Spark builds one DataFrame row per training sequence: lag and lead
-window functions produce the 30-step look-back and the label. One aggregation computes the mean and standard
-deviation on the training split only, and the normalised rows are written as Parquet shards partitioned by
-split. Then TorchDistributor starts N PyTorch processes, under Spark barrier mode on a cluster. Each rank
-reads its own subset of shards, wraps the same LSTM in DistributedDataParallel, and gradients are all-reduced
-with the gloo backend. Ranks take equal numbers of steps per epoch and the learning rate is scaled by the
-square root of N. On our Windows laptop torchrun does not work, so we launched the same training function with
-torch multiprocessing spawn; on Linux and EMR it runs under TorchDistributor.
+PyTorch is an external library, so Spark prepares its input and the two systems meet at a Parquet
+boundary. Spark builds one DataFrame row per training sequence: lag and lead window functions produce the
+30-step look-back and the label. One aggregation computes mean and standard deviation on the training split
+only, and the normalised rows are written as Parquet shards partitioned by split. Then TorchDistributor
+starts N PyTorch processes, in Spark barrier mode on a cluster. Each rank reads its own shards, wraps the
+LSTM in DistributedDataParallel, and gradients are all-reduced with gloo; the learning rate is scaled by the
+square root of N. On our Windows laptop torchrun does not work, so we launched the same training function
+with torch multiprocessing spawn; on Linux and EMR it runs under TorchDistributor.
 """)
     steps = [
         ("Spark DataFrame", "lag / lead window functions → 30-step look-back + label"),
@@ -436,14 +432,13 @@ torch multiprocessing spawn; on Linux and EMR it runs under TorchDistributor.
     s = d.slide(
         "No single model wins on MAE — RF, LR and the LSTM trade places across traces",
         """
-This is the accuracy table at a three-minute horizon: test MAE over RMSE. BurstGPT is in tokens per minute,
-Azure in thousands of tokens per minute. MLlib numbers come from the four-worker EMR run, the LSTM from the
-laptop. No single model wins everywhere. On BurstGPT the log-target random forest has the lowest MAE, 2,365
-versus 2,800 for persistence, and the mean LSTM is second at 2,441. On Azure code, RF, LR and the LSTM are
-within 1.2 percent of each other, about 16 percent below persistence. On Azure conversation only log-target
-linear regression beats persistence; trees extrapolate poorly there. Token-aware features matter: GBT with
-token features has 21, 1.4 and 60 percent lower MAE than the request-only ablation. Note the last row: the
-quantile LSTM has a much higher MAE on purpose. Keep that in mind for the next slides.
+This is test MAE over RMSE at a three-minute horizon: BurstGPT in tokens per minute, Azure in thousands.
+MLlib numbers come from the four-worker EMR run, the LSTM from the laptop. No single model wins everywhere.
+On BurstGPT the log-target random forest has the lowest MAE, 2,365 versus 2,800 for persistence, with the
+mean LSTM second at 2,441. On Azure code, RF, LR and the LSTM are within 1.2 percent of each other, about 16
+percent below persistence. On Azure conversation only log-target linear regression beats persistence.
+Token-aware features matter: GBT with them has 21, 1.4 and 60 percent lower MAE than the request-only
+ablation. And note the last row: the quantile LSTM's MAE is much higher on purpose.
 """, subtitle="Test MAE / RMSE, h = 3 min. BurstGPT in tokens/min; Azure in 10³ tokens/min. Best MAE per trace highlighted.")
     rows = [
         ["Model", "BurstGPT", "Azure code", "Azure conv."],
@@ -472,14 +467,14 @@ quantile LSTM has a much higher MAE on purpose. Keep that in mind for the next s
     s = d.slide(
         "Mean forecasts track the level but miss the spikes an autoscaler must cover",
         """
-This figure is the Azure code test window: the actual token load in dark, the mean LSTM forecast, and the 0.9
-quantile LSTM forecast. The mean LSTM follows the level well; that is why its MAE is competitive. But a model
-trained on squared or absolute error estimates the conditional mean or median, so it under-predicts about half
-of the minutes, and most of the spikes. Its coverage, the share of minutes where the forecast is at least the
-actual load, is only 49.2 percent, and it under-predicts 70.3 percent of spike minutes. On BurstGPT it is
-worse: every MLlib model under-predicts at least 94.7 percent of spike minutes. The quantile LSTM covers 91.4
-percent of minutes here and misses only 15.2 percent of spikes. The shaded hour is the window we replay on
-real GPUs later.
+This is the Azure code test window: actual token load in dark, the mean LSTM forecast, and the
+0.9-quantile LSTM forecast. The mean LSTM follows the level well, which is why its MAE is competitive. But a
+model trained on squared or absolute error estimates the conditional mean or median, so it under-predicts
+about half the minutes and most spikes. Its coverage, the share of minutes where the forecast is at least
+the actual load, is only 49.2 percent, and it under-predicts 70.3 percent of spike minutes. On BurstGPT
+every MLlib model under-predicts at least 94.7 percent of spike minutes. The quantile LSTM covers 91.4
+percent of minutes and misses only 15.2 percent of spikes. The shaded hour is the window we later replay
+on real GPUs.
 """)
     image(s, "forecast_q90", LM, TOP, 8.6, 5.3)
     stat(s, LM + 8.85, TOP + 0.1, 3.25, 1.55, "49.2%", "coverage of the mean LSTM (Azure code)",
@@ -492,14 +487,13 @@ real GPUs later.
     s = d.slide(
         "Lower MAE did not give better autoscaling: the best-MAE model gives the worst SLO",
         """
-These under-predictions decide the autoscaling outcome. We simulate BurstGPT with a capacity of 20 thousand
-tokens per minute per replica. Reactive scaling, which just uses the current load, meets the SLO in 97.7
-percent of minutes. Every predictive autoscaler driven by a mean forecast is worse than reactive: the LSTM
-reaches 95.6, log-target GBT 95.5, log-target LR 96.0, and the log-target random forest only 93.9 percent.
-And that random forest is the model with the best MAE on this trace. So the forecast that wins the accuracy
-table produces the worst autoscaler. That is the central observation of the project: for capacity planning,
-being right on average is the wrong objective, because the cost of a miss is asymmetric. Running short for a
-minute builds a queue; a little extra capacity is cheap.
+These under-predictions decide the autoscaling outcome. We simulate BurstGPT with 20 thousand tokens per
+minute per replica. Reactive scaling meets the SLO in 97.7 percent of minutes. Every autoscaler driven by a
+mean forecast does worse: the LSTM 95.6, log-target GBT 95.5, log-target LR 96.0, and the log-target random
+forest only 93.9 percent. That random forest has the best MAE on this trace. So the forecast that wins the
+accuracy table produces the worst autoscaler. That is our central observation: for capacity planning, being
+right on average is the wrong objective, because a miss is asymmetric. Running short for a minute builds a
+queue; a little extra capacity is cheap.
 """, subtitle="BurstGPT simulation, 20k tokens/min per replica: SLO attainment (% of minutes)")
     cd = CategoryChartData()
     cats = ["Reactive", "LSTM mean", "GBT (log)", "LR (log)", "RF (log)\nbest MAE"]
@@ -545,15 +539,14 @@ minute builds a queue; a little extra capacity is cheap.
     s = d.slide(
         "The fix: forecast the 0.9 quantile, then never scale below the reactive rule",
         """
-Our fix has two parts. First, capacity-oriented forecasting: we train the same LSTM with the pinball loss for
-tau equals 0.9. Its minimiser is the conditional 0.9 quantile. Because quantiles commute with any strictly
-increasing transform, we can apply the loss in the log-and-standardised space and invert it back to tokens per
-minute. Second, the hybrid policy: take the maximum of the reactive replica count and the quantile-based count.
-These are the five policies we compare: reactive with 20 percent headroom, LSTM mean with the same headroom,
-q0.9 without extra headroom because the quantile already carries the margin, the hybrid, and an oracle that
-knows the future. The key property: because the hybrid always has at least as many replicas as reactive, by
-induction on the queue its backlog is never larger. It cannot miss a minute that reactive scaling meets. The
-forecast can only add capacity early.
+Our fix has two parts. First, we train the same LSTM with the pinball loss for tau equals 0.9, whose
+minimiser is the conditional 0.9 quantile. Because quantiles commute with strictly increasing transforms, we
+can apply the loss in the log-standardised space and invert it back to tokens per minute. Second, the hybrid
+policy takes the maximum of the reactive replica count and the quantile-based count. We compare five
+policies: reactive with 20 percent headroom, LSTM mean with the same headroom, q0.9 without extra headroom,
+the hybrid, and an oracle that knows the future. Because the hybrid always has at least as many replicas as
+reactive, by induction on the queue its backlog is never larger. It cannot miss a minute that reactive
+meets; the forecast can only add capacity early.
 """)
     box(s, LM, TOP + 0.15, 5.7, 2.35, "① Pinball loss, τ = 0.9", [
         "ℓτ(z, ẑ) = max(τ(z−ẑ), (τ−1)(z−ẑ))",
@@ -584,13 +577,12 @@ forecast can only add capacity early.
     s = d.slide(
         "The hybrid policy beats reactive scaling on all three traces for 1.6–4.8% more replica-hours",
         """
-Here are the simulation results. Each panel plots SLO attainment against cost relative to reactive scaling, for
-Azure code, Azure conversation and BurstGPT. The hybrid improves SLO attainment over reactive on every trace:
-plus 0.47 percentage points on BurstGPT, plus 2.16 on Azure code and plus 0.93 on Azure conversation, for 4.8,
-1.6 and 2.6 percent more replica-hours. It also cuts the 99th-percentile queueing delay, from 92.3 to 67.7
-seconds on BurstGPT and from 3.4 seconds to zero on Azure code. The other policies are inconsistent: the mean
-forecast is the best on Azure conversation but the worst on BurstGPT, and q0.9 alone is cheaper than reactive on
-Azure but falls below it on Azure conversation. Only the hybrid is never below reactive, exactly as the
+Each panel plots SLO attainment against cost relative to reactive scaling, for Azure code, Azure
+conversation and BurstGPT. The hybrid improves on reactive on every trace: plus 0.47 points on BurstGPT,
+2.16 on Azure code and 0.93 on Azure conversation, for 4.8, 1.6 and 2.6 percent more replica-hours. It also
+cuts p99 queueing delay, from 92.3 to 67.7 seconds on BurstGPT and from 3.4 seconds to zero on Azure code.
+The other policies are inconsistent: the mean forecast is best on Azure conversation but worst on BurstGPT,
+and q0.9 alone falls below reactive on Azure conversation. Only the hybrid is never below reactive, as the
 monotonicity argument guarantees.
 """)
     image(s, "policies", LM, TOP - 0.05, CW, 3.55)
@@ -608,13 +600,13 @@ monotonicity argument guarantees.
     s = d.slide(
         "Hybrid was never below reactive in 248 one-hour windows, and the gap grows at h = 6",
         """
-Is that just one lucky test window? We split the Azure code test set into 248 one-hour windows. In none of them
-was the hybrid worse than reactive, and it was better by 1.06 percentage points on average. The chart shows the
-horizon sensitivity on Azure code. With a six-minute horizon, standing for a slower cold start, reactive scaling
-drops from 97.5 to 96.0 percent, while the hybrid still reaches 98.8 percent: a gap of 2.78 points, for only 1.7
-percent more replica-hours. The longer the cold start, the more a forecast is worth. The oracle shows what is
-still left on the table: 100 percent SLO with 112.5 replica-hours instead of 134.1. So better forecasts could
-still cut cost, but the hybrid already gives the safety property.
+Is that one lucky window? We split the Azure code test set into 248 one-hour windows. In none was the
+hybrid worse than reactive, and it was better by 1.06 points on average. The chart shows horizon
+sensitivity. With a six-minute horizon, standing for a slower cold start, reactive drops from 97.5 to 96.0
+percent, while the hybrid still reaches 98.8: a gap of 2.78 points for 1.7 percent more replica-hours. The
+longer the cold start, the more a forecast is worth. The oracle shows what is left: 100 percent SLO with
+112.5 replica-hours instead of 134.1. Better forecasts could still cut cost, but the hybrid already gives
+the safety property.
 """, subtitle="Azure code test set")
     image(s, "horizon", LM, TOP + 0.15, 6.4, 5.2)
     stat(s, LM + 6.7, TOP + 0.2, 5.4, 1.5, "248 / 248", "one-hour windows with hybrid ≥ reactive (mean +1.06 pp)")
@@ -626,15 +618,14 @@ still cut cost, but the hybrid already gives the safety property.
     s = d.slide(
         "Spark scales out on EMR: near-linear ETL, 3.1× to 18.9× end-to-end speedup at 6 workers",
         """
-Now the big-data side. We ran the pipeline on EMR 7.12 with Spark 3.5.6 in Seoul, one m5.xlarge primary and one
-to six m5.xlarge workers, over all 54.7 million requests, one run per worker count. Two tasks: a per-request model
-that predicts each request's output tokens, about 38 million training rows, and a per-second series with 21.2
-million buckets. ETL throughput grows almost linearly, from about a third of a million rows per second on one worker
-to 1.32 million on five and 1.53 million on six. The per-second task reaches 3.09 times at six workers; its
-aggregation stage scales least. The per-request task is superlinear: 10.4 times at three workers, 16.2 at five and 18.9 at six.
-Efficiency, speedup divided by workers, is 0.52 for per-second at six workers but above 3 for per-request, and the
-bigger clusters were not more expensive: at on-demand prices the per-request run costs 2.45 dollars on one worker and
-45 cents on six, because it finishes nineteen times sooner. The next slide shows, from the Spark UI, why one worker is so slow.
+Now the big-data side. We ran on EMR 7.12 in Seoul with one to six m5.xlarge workers, over all 54.7
+million requests, one run per worker count. Two tasks: a per-request model
+predicting each request's output tokens, about 38 million training rows, and a per-second series with 21.2
+million buckets. ETL throughput grows almost linearly, to 1.53 million rows per second on six workers. The
+per-second task reaches 3.09 times at six workers, an efficiency of 0.52; its aggregation stage scales least.
+The per-request task is superlinear: 10.4 times at three workers and 18.9 at six. Bigger clusters were not
+more expensive: at on-demand prices the per-request run costs 2.45 dollars on one worker and 45 cents on six,
+because it finishes nineteen times sooner. The next slide shows why one worker is so slow.
 """, subtitle="EMR 7.12 · Spark 3.5.6 · m5.xlarge (2 × 2-core, 4.5 GB executors) · ap-northeast-2 · 54.7M requests · one run each")
     image(s, "emr_scaling", LM, TOP + 0.15, CW, 2.95)
     table(s, LM, TOP + 3.2, CW, [
@@ -646,22 +637,21 @@ bigger clusters were not more expensive: at on-demand prices the per-request run
         ["6", "819", "18.95", "3.16", "0.45", "821", "3.09", "0.52", "0.45"],
     ], [1.0, 1.7, 0.9, 1.0, 1.1, 1.7, 0.9, 1.0, 1.1], size=13, row_h=0.3, bold_cells={(5, 2), (5, 6)})
     text(s, LM, TOP + 5.1, CW, 0.35, [dict(
-        t="Cost = (p + 1) nodes × T × 0.284 USD/h (EC2 + EMR, on-demand, Seoul) · throughput at p = 6: ~67k rows/s",
+        t="Cost = (p+1) × T × 0.284 USD/h (on-demand) · p = 6: ~67k rows/s end-to-end, 1.53M rows/s ETL",
         size=12, color=MUTED, italic=True)])
 
     # 12b ── Spark UI evidence -------------------------------------------------------------
     s = d.slide(
         "Spark UI shows why: on one worker the job does 4.3× more work, spilling and collecting garbage",
         """
-We did not want to leave the superlinear speedup as a guess, so we pulled every run's metrics from EMR's
-off-cluster Spark History Server, which keeps the Spark UI of terminated clusters, plus CloudWatch CPU. On the left,
-total executor time for the per-request task: 57 thousand seconds on one worker against about 13 thousand on three
-to six. A quarter of the one-worker task time is JVM garbage collection, and it even needs 3.7 times the CPU time,
-which is consistent with cached partitions being evicted and recomputed during GBT's many passes. On the right is the
-actual Spark UI page of the stage that caches the 38 million training rows on one worker: 5.1 gigabytes spilled from
-memory and 2 gigabytes to disk. From five workers on there is no spill at all. So the superlinear speedup is memory
-pressure on a single worker, now measured, not better parallelism. The per-second task is the opposite case: its total
-work is constant, so its sub-linear efficiency comes from serial driver-side work.
+To explain the superlinear speedup we pulled every run's metrics from EMR's persistent Spark History
+Server, plus CloudWatch CPU. On the left, total executor time for the per-request task: 57 thousand seconds
+on one worker against about 13 thousand on three to six. A quarter of the one-worker task time is garbage
+collection, and it needs 3.7 times the CPU time, consistent with cached partitions being evicted and
+recomputed during GBT's many passes. On the right, the Spark UI stage that caches the 38 million training
+rows on one worker: 5.1 gigabytes spilled from memory and 2 to disk. From five workers on there is no
+spill. So the superlinear speedup is memory pressure on one worker, not better parallelism. The per-second
+task's total work is constant, so its sub-linear efficiency comes from serial driver-side work.
 """, subtitle="Per-request task · metrics from EMR persistent Spark History Server + CloudWatch · all runs")
     image(s, "emr_resources", LM, TOP + 0.1, 5.6, 4.1)
     pic = s.shapes.add_picture(os.path.join(ROOT, "figures", "evidence", "sparkui_req_w1_stages_stage_id_24_attempt_0.png"),
@@ -681,12 +671,11 @@ work is constant, so its sub-linear efficiency comes from serial driver-side wor
         "Data-parallel LSTM training is 1.62× faster at 4 processes with unchanged accuracy",
         """
 This is the distributed LSTM on Azure code with one, two and four DDP processes. Training time falls from 63.8 to
-53.2 to 39.3 seconds, 1.62 times faster at four processes. More important for us: test MAE stays between 455 and
-453 thousand tokens per minute, a change of under 0.6 percent, and RMSE also stays flat. So data-parallel training
-preserves prediction quality. The speedup is sub-linear for two honest reasons: the model is small, about 54
-thousand parameters, so gradient all-reduce is a large share of each step, and on the laptop all ranks share one
-eight-thread CPU. On a cluster with one rank per node the compute would not be shared. Sequence preparation in Spark
-took 37.2 seconds.
+53.2 to 39.3 seconds, 1.62 times faster at four processes. More importantly, test MAE stays between 455 and
+453 thousand tokens per minute, under 0.6 percent change, and RMSE stays flat, so data-parallel training
+preserves quality. The speedup is sub-linear for two reasons: the model is small, about 54 thousand
+parameters, so all-reduce is a large share of each step, and on the laptop all ranks share one eight-thread
+CPU. On a cluster with one rank per node, compute would not be shared.
 """, subtitle="Azure code · laptop (i7-1185G7, 8 threads) · gloo backend")
     image(s, "ddp_scaling", LM, TOP + 0.15, 6.4, 5.2)
     table(s, LM + 6.7, TOP + 0.3, 5.4, [
@@ -705,13 +694,15 @@ took 37.2 seconds.
     s = d.slide(
         "Spark runs on AWS; serving a 9B model needs a real GPU — the laptop cannot meet the SLO",
         """
-We used three platforms, and this slide states the hardware for each. The Spark pipeline ran on AWS EMR: m5.xlarge
-nodes, two executors of two cores and 4.5 gigabytes per worker, Spark 3.5.6 on EMR 7.12 in Seoul. The same script
-ran locally on the laptop, an Intel i7-1185G7 with Iris Xe integrated graphics, where we also trained the LSTMs.
-For serving we used a local workstation with two AMD Radeon AI PRO R9700 GPUs, 32 gigabytes each, and a Ryzen 9
-9950X3D. The chart on the right is why: serving Qwen3.5-9B on the laptop gives under two output tokens per second at
-any concurrency, with a first token after 14 to 24 seconds, so its capacity at our SLO is zero. Prediction quality
-does not depend on where training runs: the DDP runs gave 455 to 453 thousand MAE at one, two and four processes.
+We used three platforms. The Spark pipeline ran on AWS EMR: m5.xlarge nodes, two executors of two cores and
+4.5 gigabytes per worker, Spark 3.5.6 on EMR 7.12 in Seoul. The same script ran locally on the laptop, an
+Intel i7-1185G7 with Iris Xe graphics, where we also trained the LSTMs. For serving we used a workstation
+with two AMD Radeon AI PRO R9700 GPUs, 32 gigabytes each, and a Ryzen 9 9950X3D. The chart shows why:
+serving Qwen3.5-9B on the laptop gives under two output tokens per second at any concurrency, with first
+tokens after 14 to 24 seconds, so its capacity at our SLO is zero. And prediction quality does not depend
+on where training runs: DDP kept MAE at 455 to 453 thousand, and the R9700 trains the BurstGPT LSTM
+1.7 times faster than the Ryzen CPU with the same MAE, but only after we switched off AMD's MIOpen LSTM
+kernels, with which the model did not learn at all.
 """)
     plats = [
         ("AWS EMR (Spark)", ["m5.xlarge primary + 1–6 m5.xlarge workers",
@@ -722,7 +713,7 @@ does not depend on where training runs: the DDP runs gave 455 to 453 thousand MA
                     "Qwen3.5-9B: 1.46 / 1.63 tok/s → 0 capacity at SLO"], CARD, INK),
         ("Local GPU server", ["2 × AMD Radeon AI PRO R9700 32 GB",
                               "AMD Ryzen 9 9950X3D",
-                              "llama.cpp + vLLM serving, real cold starts"], WARN_LT, WARN),
+                              "vLLM serving · LSTM: 1.7× vs CPU, same MAE"], WARN_LT, WARN),
     ]
     for i, (h, b, f, hc) in enumerate(plats):
         box(s, LM, TOP + 0.1 + i * 1.62, 6.6, 1.48, h, b, fill=f, hcolor=hc, hsize=17, bsize=14)
@@ -736,14 +727,13 @@ does not depend on where training runs: the DDP runs gave 455 to 453 thousand MA
     s = d.slide(
         "Real GPU serving: vLLM has 3× the capacity, but a ~70 s cold start makes forecasting essential",
         """
-These are our measured serving profiles for Qwen3.5-9B on one R9700, with 256 input and 64 output tokens. The SLO is
-a p95 time to first token of at most 2 seconds and a p95 time per output token of at most 0.1 seconds; capacity is
-the highest token rate that still meets it in a concurrency sweep. llama.cpp with the Q4_K_M quantisation gives 78.9
-output tokens per second for a single stream and a capacity of 62,040 tokens per minute; it cold-starts in 0.8
-seconds with a warm page cache and 3.3 seconds with the cache dropped. vLLM in BF16 is slower per stream, 38.1 tokens
-per second, but batches much better: 193,784 tokens per minute at the SLO, about three times llama.cpp. The price is a
-cold start of about 69 seconds warm and about 79 seconds with a dropped cache. That is exactly the situation where a
-reactive autoscaler is late and a forecast pays off.
+These are measured serving profiles for Qwen3.5-9B on one R9700, with 256 input and 64 output tokens. The SLO
+is a p95 time to first token of at most 2 seconds and a p95 time per output token of at most 0.1 seconds;
+capacity is the highest token rate that still meets it. llama.cpp with Q4_K_M gives 78.9 output tokens per
+second for one stream and a capacity of 62,040 tokens per minute, and cold-starts in 0.8 seconds warm, 3.3
+with the cache dropped. vLLM in BF16 is slower per stream, 38.1 tokens per second, but batches much better:
+193,784 tokens per minute, about three times llama.cpp. The price is a cold start of about 69 seconds warm
+and 79 dropped. That is exactly where a reactive autoscaler is late and a forecast pays off.
 """, subtitle="Qwen3.5-9B on one AMD Radeon AI PRO R9700 32 GB · 256 in / 64 out tokens · SLO: p95 TTFT ≤ 2 s, p95 TPOT ≤ 0.1 s")
     table(s, LM, TOP + 0.3, CW, [
         ["Hardware", "Engine", "Out tok/s", "p95 TTFT (s)", "Cap. at SLO (tok/min)",
@@ -764,18 +754,17 @@ reactive autoscaler is late and a forecast pays off.
     s = d.slide(
         "On real GPUs every scaling policy meets the SLO; the online LSTM is cheapest, the hybrid steadiest",
         """
-Simulation assumes a capacity and a cold start, so we tested the policies against real ones. Each replica is a vLLM
-server pinned to one R9700; starting one launches the container and waits for its health endpoint, so every cold start
-is real, and it took 69 to 70 seconds every time. The controller replays the shaded hour of the Azure code test window
-in real time, 3,927 requests, scaled so the peak needs 1.4 replicas at the measured capacity. The table is the honest
-result. Even one fixed GPU almost copes: 99.5 percent of requests within the SLO, but its p95 latency rises from 0.77 to 1.32 seconds and 18 requests near the peak exceed 2 seconds; our measured capacity was conservative for these prefill-heavy requests, about 2,600 input and 23 output tokens. All three scaling policies kept every request,
-or all but one, within the 2 second SLO, so with only two GPUs we cannot reproduce the SLO differences of the 12-replica
-simulation. What the replay does confirm is the mechanism: the q0.9 LSTM runs online in the controller, asks for the
-second GPU three minutes after reactive and is cheapest; the hybrid never goes below reactive and is the most stable,
-three changes of its request against eleven for reactive scaling.
+Simulation assumes a capacity and a cold start, so we tested the policies against real ones. Each replica is
+a vLLM server pinned to one R9700, and every cold start is real: 69 to 70 seconds. We replay the shaded
+Azure code hour in real time, 3,927 requests, scaled so the peak needs 1.4 replicas. Even one fixed GPU
+almost copes: 99.5 percent of requests within the SLO, but p95 latency rises from 0.77 to 1.32 seconds.
+All three scaling policies kept every request, or all but one, within the SLO, so with two GPUs we cannot
+reproduce the SLO differences of the 12-replica simulation. What the replay confirms is the mechanism: the
+q0.9 LSTM runs online, asks for the second GPU three minutes after reactive and is cheapest; the hybrid
+never goes below reactive and is the most stable, three decision changes against eleven.
 """, subtitle="2 × R9700 · vLLM BF16 · Qwen3.5-9B · 60-min Azure code window · 3,927 requests · cold start 69–70 s")
     table(s, LM, TOP + 0.3, CW, [
-        ["Policy", "p95 TTFT (s)", "max TTFT (s)", "Requests ≤ 2 s (%)", "Replica-min", "Asks for 2nd GPU", "Decision changes"],
+        ["Policy", "p95 TTFT (s)", "max TTFT (s)", "≤ 2 s (%)", "Replica-min", "Asks for 2nd GPU", "Changes"],
         ["Fixed, 1 GPU (no scaling)", "1.32", "2.4", "99.54", "60", "–", "–"],
         ["Reactive", "0.77", "1.7", "100.00", "101", "minute 19", "11"],
         ["LSTM q0.9 (online)", "0.78", "2.1", "99.97", "98", "minute 22", "3"],
@@ -795,14 +784,13 @@ three changes of its request against eleven for reactive scaling.
     s = d.slide(
         "Live demo: on real GPUs the hybrid holds its decision while reactive scaling flaps",
         """
-This is our dashboard on the real runs from the two R9700 GPUs, reactive on the left and hybrid on the right, same
-60-minute Azure code window, same load. Top: token load, the capacity of ready replicas and, for the hybrid, the LSTM's
-0.9-quantile forecast three minutes ahead, which runs online inside the controller. Middle: ready replicas, replicas
-cold-starting, and the dotted line is what the policy asks for. Bottom: p95 time to first token against the 2 second SLO.
-Both scale to the second GPU at minute 19; it takes 69 seconds to become ready, and you can see the latency bump while it
-starts. The difference is in the dotted line: reactive scaling changes its mind eleven times and only the five-minute
-cooldown stops it from actually flapping; the hybrid changes three times because the quantile forecast keeps it up
-through the noisy minutes. Now let me show it live: the controller with simulated replicas and the same code.
+This is our dashboard on the real runs, reactive on the left and hybrid on the right, same window and
+load. Top: token load, ready capacity and, for the hybrid, the LSTM's 0.9-quantile forecast. Middle: ready
+and cold-starting replicas; the dotted line is what the policy asks for. Bottom: p95 time to first token
+against the 2 second SLO. Both scale to the second GPU at minute 19; it takes 69 seconds to become ready,
+and you can see the latency bump meanwhile. The difference is the dotted line: reactive changes its mind
+eleven times and only the five-minute cooldown stops it flapping; the hybrid changes three times because the
+forecast keeps it up through noisy minutes. Now let me show it live, with simulated replicas and the same code.
 """, subtitle="Recorded runs on 2 × R9700 (vLLM, Qwen3.5-9B) · python src/serving/dashboard.py → http://127.0.0.1:8050")
     image(s, "evidence/dashboard_reactive_vs_hybrid", LM, TOP + 0.05, CW, 5.25)
 
@@ -810,13 +798,13 @@ through the noisy minutes. Now let me show it live: the controller with simulate
     s = d.slide(
         "Accuracy ≠ autoscaling quality: mean forecasts under-predict spikes; quantile + hybrid fixes it",
         """
-If you remember one thing from this talk, it is this slide. Forecast accuracy and autoscaling quality diverge. A model
-trained to be right on average under-predicts the spikes, and spikes are exactly where an autoscaler fails. On BurstGPT
-the model with the best MAE gave the worst autoscaler, and every mean-forecast autoscaler was worse than simply reacting.
-The fix is to change the objective, not the model: train the same LSTM for the 0.9 quantile with the pinball loss, and
-take the maximum with the reactive rule. Its MAE is worse on purpose, but the resulting policy is provably never below
-reactive scaling and in our simulation it improved SLO attainment on all three traces for a few percent more
-replica-hours. Evaluate forecasts by the decision they drive, not only by MAE.
+If you remember one thing, it is this slide. Forecast accuracy and autoscaling quality diverge. A model
+trained to be right on average under-predicts spikes, and spikes are exactly where an autoscaler fails. On
+BurstGPT the best-MAE model gave the worst autoscaler, and every mean-forecast autoscaler was worse than
+simply reacting. The fix changes the objective, not the model: train the same LSTM for the 0.9 quantile and
+take the maximum with the reactive rule. Its MAE is worse on purpose, but the policy is provably never below
+reactive and in simulation improved SLO attainment on all three traces for a few percent more replica-hours.
+Evaluate forecasts by the decision they drive, not only by MAE.
 """)
     cols = [
         ("Mean forecast", WARN, WARN_LT, ["Best MAE on BurstGPT (RF-log 2,365)",
@@ -838,19 +826,19 @@ replica-hours. Evaluate forecasts by the decision they drive, not only by MAE.
     s = d.slide(
         "Limitations: the statistics come from simulation; the GPU replay validates the mechanism",
         """
-We want to be clear about what our results do and do not show. The real-GPU replay covers one one-hour window and at
-most two replicas, so it validates the mechanism; the statistics come from simulation. The simulator is a fluid queue
-with a fixed per-replica capacity in tokens per minute and a cold start equal to the forecast horizon; it ignores that
-prefill and decode tokens cost differently and ignores request-level batching. The Azure traces cover one week each, so
-their test sets are only 1,296 minutes, and BurstGPT's test window carries much less load than its training window.
-Finally, the EMR numbers are one run per configuration on spot or on-demand workers, and the explanation of the
-superlinear per-request speedup is an interpretation, not a measurement.
+We want to be clear about what our results show. The real-GPU replay covers one one-hour window and at most
+two replicas, so it validates the mechanism; the statistics come from simulation. The simulator is a fluid
+queue with a fixed per-replica capacity and a cold start equal to the forecast horizon; it ignores that
+prefill and decode tokens cost differently, and ignores request-level batching. The Azure traces cover one
+week each, so their test sets are only 1,296 minutes, and BurstGPT's test window carries much less load than
+training. Finally, the EMR numbers are one run per configuration, and the explanation of the superlinear
+speedup is backed by Spark history metrics but was not isolated by a controlled experiment.
 """)
     lims = [
         ("Replay scope", "One 1-hour window, ≤ 2 replicas → validates mechanism, not statistics"),
         ("Simulator", "Fluid queue, fixed tokens/min capacity, cold start = horizon; prefill = decode cost; no batching effects"),
         ("Data", "Azure: 1 week each → 1,296 test minutes; BurstGPT test window = regime shift (3.0k vs 14.9k tok/min)"),
-        ("EMR", "One run per configuration (spot/on-demand); superlinear speedup explanation not instrumented"),
+        ("EMR", "One run per configuration (spot/on-demand); superlinear cause measured (GC, spill, CPU time), not isolated by ablation"),
     ]
     for i, (h, b) in enumerate(lims):
         cx = LM + (i % 2) * 6.15
@@ -862,12 +850,12 @@ superlinear per-request speedup is an interpretation, not a measurement.
         "Conclusion: Spark + PyTorch forecast token load at scale, and the quantile hybrid makes it safe to act on",
         """
 To conclude. InferFlow forecasts LLM token load from 54.7 million public requests with a Spark pipeline on AWS EMR and
-uses the forecasts to autoscale GPU replicas. Spark DataFrames carry the data-parallel ETL, feature engineering and
-MLlib training, and scale from 3.1 to 18.9 times end to end; TorchDistributor connects them to PyTorch DDP without loss
-of accuracy. Our main finding is that accuracy and autoscaling quality diverge, and that a 0.9-quantile LSTM combined
-with the reactive rule gives a policy that is never below reactive scaling and improved SLO attainment by 0.47 to 2.16
-points. Real GPU measurements confirm that cold starts on the order of a minute are real. Future work: a longer replay
-with more replicas, a capacity model that separates prefill and decode, and choosing the quantile from the SLO target.
+uses the forecasts to autoscale GPU replicas. Spark DataFrames carry the ETL, feature engineering and MLlib
+training, and scale 3.1 to 18.9 times end to end; TorchDistributor connects them to PyTorch DDP without loss
+of accuracy. Our main finding: accuracy and autoscaling quality diverge, and a 0.9-quantile LSTM combined with
+the reactive rule is never below reactive scaling and improved SLO attainment by 0.47 to 2.16 points. Real
+GPUs confirm minute-scale cold starts. Future work: a longer replay with more replicas, a capacity model
+separating prefill and decode, and choosing the quantile from the SLO target.
 """)
     bullets(s, LM, TOP + 0.2, 7.3, 4.0, [
         "Spark DataFrames: ETL, features, MLlib on 54.7M requests; 3.1×–18.9× on EMR",
