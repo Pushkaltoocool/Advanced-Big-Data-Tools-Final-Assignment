@@ -9,6 +9,9 @@ TYPE=m5.xlarge; RELEASE=emr-7.12.0; GBT_ITER=${GBT_ITER:-60}
 CORE_BID=${CORE_BID:-ondemand}   # e.g. CORE_BID=0.25 for spot core workers (on-demand quota fits <=3 workers)
 REQ_CAP=${REQ_CAP:-5400}; SEC_CAP=${SEC_CAP:-2400}     # seconds per step
 cd "$(dirname "$0")/.."
+# spot reclaims killed w3/w6 in ap-northeast-2b (placement score 1/10); 2a scores 3
+AZ=${AZ:-ap-northeast-2a}
+SUBNET=$(aws ec2 describe-subnets --region $REGION --filters Name=default-for-az,Values=true Name=availability-zone,Values=$AZ --query 'Subnets[0].SubnetId' --output text)
 aws s3 cp src/inferflow_spark.py s3://$BUCKET/$PREFIX/code/ --region $REGION --only-show-errors
 aws s3 cp aws/bootstrap.sh s3://$BUCKET/$PREFIX/code/ --region $REGION --only-show-errors
 
@@ -22,7 +25,7 @@ step() {  # name cap extra-args...
 aws emr create-cluster --region $REGION --name "inferflow-final-w$N" --release-label $RELEASE \
   --applications Name=Spark --log-uri s3://$BUCKET/$PREFIX/emr-logs/ --use-default-roles \
   --bootstrap-actions Path=s3://$BUCKET/$PREFIX/code/bootstrap.sh,Name=numpy \
-  --ec2-attributes "SubnetId=$(aws ec2 describe-subnets --region $REGION --filters Name=default-for-az,Values=true --query 'Subnets[0].SubnetId' --output text)" \
+  --ec2-attributes "SubnetId=$SUBNET" \
   --instance-groups "InstanceGroupType=MASTER,InstanceCount=1,InstanceType=$TYPE,Name=primary" \
                     "InstanceGroupType=CORE,InstanceCount=$N,InstanceType=$TYPE$([ "$CORE_BID" = ondemand ] || echo ",BidPrice=$CORE_BID"),Name=core" \
   --steps "$(step req_w${N}_r1 $REQ_CAP --task,requests,--output,s3://$BUCKET/$PREFIX/out/final/req_w$N,--models,lr+lr_log+gbt_log)" \
