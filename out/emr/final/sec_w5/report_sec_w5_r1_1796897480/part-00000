@@ -1,0 +1,642 @@
+{
+  "tag": "sec_w5_r1",
+  "task": "series",
+  "workers": 5,
+  "res": 1,
+  "horizon": 180,
+  "label_window": 60,
+  "with_bgp3": true,
+  "gbt_iter": 60,
+  "default_parallelism": 2,
+  "spark": "3.5.6-amzn-1",
+  "timings": {
+    "etl_read_count_s": 40.10921050100001,
+    "etl_rows_per_s": 1364771.0168375222,
+    "aggregate_s": 27.92239002999986,
+    "featurize_s": 65.57005036200007,
+    "train_s": 534.8109997880006,
+    "total_s": 863.258794479
+  },
+  "raw_rows": {
+    "burstgpt_late": 5344021,
+    "azure_code": 16803695,
+    "azure_conv": 27303999,
+    "burstgpt": 5288173
+  },
+  "raw_rows_total": 54739888,
+  "buckets": 21167865,
+  "series_stats": {
+    "burstgpt": {
+      "dataset": "burstgpt",
+      "buckets": 10454391,
+      "req_mean": 0.5058327166068306,
+      "req_max": 91,
+      "tok_mean": 208.09772649597667,
+      "tok_max": 74055,
+      "empty_frac": 0.78222997398892,
+      "fails": 99666
+    },
+    "burstgpt_late": {
+      "dataset": "burstgpt_late",
+      "buckets": 9503874,
+      "req_mean": 0.5622992266101171,
+      "req_max": 100,
+      "tok_mean": 312.6515870265115,
+      "tok_max": 125607,
+      "empty_frac": 0.8218997852875575,
+      "fails": 387963
+    },
+    "azure_code": {
+      "dataset": "azure_code",
+      "buckets": 604800,
+      "req_mean": 27.783887235449736,
+      "req_max": 146,
+      "tok_mean": 70403.40951554233,
+      "tok_max": 416196,
+      "empty_frac": 0.003953373015873016,
+      "fails": 0
+    },
+    "azure_conv": {
+      "dataset": "azure_conv",
+      "buckets": 604800,
+      "req_mean": 45.14550099206349,
+      "req_max": 176,
+      "tok_mean": 78421.7408531746,
+      "tok_max": 422476,
+      "empty_frac": 0.0,
+      "fails": 0
+    }
+  },
+  "feature_rows": 20822025,
+  "n_features": {
+    "token_aware": 34,
+    "request_only": 10
+  },
+  "train_partitions": 40,
+  "results": [
+    {
+      "dataset": "azure_code",
+      "n_train": 362838,
+      "n_test": 77751,
+      "spike_thr_p95": 11648500.0,
+      "model": "persistence",
+      "features": "-",
+      "train_s": 0.0,
+      "mae": 555921.1353808955,
+      "rmse": 784420.7359106076,
+      "mean_y": 5717601.942573085,
+      "var_y": 16711134563630.377,
+      "spike_mae": 943893.699132222,
+      "spike_under": 0.6729846997031286,
+      "spike_ratio": 0.9636783286697627,
+      "n_spike": 8758,
+      "n": 77751,
+      "r2": 0.9631792869249168
+    },
+    {
+      "dataset": "azure_code",
+      "n_train": 362838,
+      "n_test": 77751,
+      "spike_thr_p95": 11648500.0,
+      "model": "seasonal_naive",
+      "features": "-",
+      "train_s": 0.0,
+      "mae": 717750.8695965325,
+      "rmse": 1012179.8186551348,
+      "mean_y": 5717601.942573085,
+      "var_y": 16711134563630.377,
+      "spike_mae": 1031301.57958438,
+      "spike_under": 0.3471112126056177,
+      "spike_ratio": 1.03259667056618,
+      "n_spike": 8758,
+      "n": 77751,
+      "r2": 0.9386930922378873
+    },
+    {
+      "dataset": "azure_code",
+      "n_train": 362838,
+      "n_test": 77751,
+      "spike_thr_p95": 11648500.0,
+      "model": "Linear Regression",
+      "features": "token-aware",
+      "key": "lr",
+      "train_s": 4.6500656220000565,
+      "infer_s": 2.5701109990000077,
+      "infer_rows_per_s": 30252.000800841586,
+      "train_rows_per_s": 78028.5762599493,
+      "mae": 463959.2685434084,
+      "rmse": 648847.1743687901,
+      "mean_y": 5717601.942573085,
+      "var_y": 16711134563630.377,
+      "spike_mae": 834587.474267662,
+      "spike_under": 0.7534825302580498,
+      "spike_ratio": 0.9504973472467696,
+      "n_spike": 8758,
+      "n": 77751,
+      "r2": 0.9748070572896576
+    },
+    {
+      "dataset": "azure_code",
+      "n_train": 362838,
+      "n_test": 77751,
+      "spike_thr_p95": 11648500.0,
+      "model": "Linear Regression",
+      "features": "token-aware, log target",
+      "key": "lr_log",
+      "train_s": 2.1775061480000204,
+      "infer_s": 2.198967396999933,
+      "infer_rows_per_s": 35357.95942499022,
+      "train_rows_per_s": 166630.06914274697,
+      "mae": 629693.502924851,
+      "rmse": 894391.6185958498,
+      "mean_y": 5717601.942573085,
+      "var_y": 16711134563630.383,
+      "spike_mae": 1714900.2665960134,
+      "spike_under": 0.9982872802009591,
+      "spike_ratio": 0.8654584754012614,
+      "n_spike": 8758,
+      "n": 77751,
+      "r2": 0.9521315345544843
+    },
+    {
+      "dataset": "azure_code",
+      "n_train": 362838,
+      "n_test": 77751,
+      "spike_thr_p95": 11648500.0,
+      "model": "GBT",
+      "features": "token-aware, log target",
+      "key": "gbt_log",
+      "train_s": 69.73941190000005,
+      "infer_s": 1.9895186080000258,
+      "infer_rows_per_s": 39080.30801388664,
+      "train_rows_per_s": 5202.768278577923,
+      "mae": 632748.5835643297,
+      "rmse": 913175.9211924665,
+      "mean_y": 5717601.942573085,
+      "var_y": 16711134563630.383,
+      "spike_mae": 1251991.424174978,
+      "spike_under": 0.8167389815026261,
+      "spike_ratio": 0.9141904559994761,
+      "n_spike": 8758,
+      "n": 77751,
+      "r2": 0.9500997218429105,
+      "top_features": [
+        [
+          "lg_tok_w300",
+          0.6577971846330005
+        ],
+        [
+          "lg_tok_sd900",
+          0.15149246105821532
+        ],
+        [
+          "tod_sin",
+          0.0719150863120462
+        ],
+        [
+          "lg_tok_w900",
+          0.018632980180226397
+        ],
+        [
+          "tod_cos",
+          0.015981689468196603
+        ],
+        [
+          "lg_tok_day",
+          0.012690652004585317
+        ],
+        [
+          "lg_req_w300",
+          0.011958946470120848
+        ],
+        [
+          "lg_req_w900",
+          0.011294185379282232
+        ]
+      ]
+    },
+    {
+      "dataset": "azure_conv",
+      "n_train": 362838,
+      "n_test": 77751,
+      "spike_thr_p95": 7058007.0,
+      "model": "persistence",
+      "features": "-",
+      "train_s": 0.0,
+      "mae": 258992.01076513485,
+      "rmse": 327844.0516206053,
+      "mean_y": 3108525.1619271776,
+      "var_y": 276326703371.52423,
+      "spike_mae": null,
+      "spike_under": null,
+      "spike_ratio": null,
+      "n_spike": 0,
+      "n": 77751,
+      "r2": 0.6110338925930594
+    },
+    {
+      "dataset": "azure_conv",
+      "n_train": 362838,
+      "n_test": 77751,
+      "spike_thr_p95": 7058007.0,
+      "model": "seasonal_naive",
+      "features": "-",
+      "train_s": 0.0,
+      "mae": 1699188.9126699334,
+      "rmse": 1973657.3098241857,
+      "mean_y": 3108525.1619271776,
+      "var_y": 276326703371.524,
+      "spike_mae": null,
+      "spike_under": null,
+      "spike_ratio": null,
+      "n_spike": 0,
+      "n": 77751,
+      "r2": -13.096803273425014
+    },
+    {
+      "dataset": "azure_conv",
+      "n_train": 362838,
+      "n_test": 77751,
+      "spike_thr_p95": 7058007.0,
+      "model": "Linear Regression",
+      "features": "token-aware",
+      "key": "lr",
+      "train_s": 1.4263421850000668,
+      "infer_s": 2.0084426160001385,
+      "infer_rows_per_s": 38712.08436855566,
+      "train_rows_per_s": 254383.55803799143,
+      "mae": 273016.0257506933,
+      "rmse": 345671.35944490874,
+      "mean_y": 3108525.1619271776,
+      "var_y": 276326703371.5242,
+      "spike_mae": null,
+      "spike_under": null,
+      "spike_ratio": null,
+      "n_spike": 0,
+      "n": 77751,
+      "r2": 0.5675818251273476
+    },
+    {
+      "dataset": "azure_conv",
+      "n_train": 362838,
+      "n_test": 77751,
+      "spike_thr_p95": 7058007.0,
+      "model": "Linear Regression",
+      "features": "token-aware, log target",
+      "key": "lr_log",
+      "train_s": 1.6586982910000643,
+      "infer_s": 2.0243417740000496,
+      "infer_rows_per_s": 38408.04008424227,
+      "train_rows_per_s": 218748.64281751766,
+      "mae": 230250.3544088486,
+      "rmse": 289664.58431295917,
+      "mean_y": 3108525.1619271776,
+      "var_y": 276326703371.5242,
+      "spike_mae": null,
+      "spike_under": null,
+      "spike_ratio": null,
+      "n_spike": 0,
+      "n": 77751,
+      "r2": 0.6963537349758503
+    },
+    {
+      "dataset": "azure_conv",
+      "n_train": 362838,
+      "n_test": 77751,
+      "spike_thr_p95": 7058007.0,
+      "model": "GBT",
+      "features": "token-aware, log target",
+      "key": "gbt_log",
+      "train_s": 70.11768530200015,
+      "infer_s": 1.634552900000017,
+      "infer_rows_per_s": 47567.13594280075,
+      "train_rows_per_s": 5174.70019777806,
+      "mae": 912963.1185002009,
+      "rmse": 1072313.5341642369,
+      "mean_y": 3108525.1619271776,
+      "var_y": 276326703371.5243,
+      "spike_mae": null,
+      "spike_under": null,
+      "spike_ratio": null,
+      "n_spike": 0,
+      "n": 77751,
+      "r2": -3.1612204015107492,
+      "top_features": [
+        [
+          "lg_tok_w300",
+          0.6090858105319109
+        ],
+        [
+          "lg_tok_sd900",
+          0.042337025113568384
+        ],
+        [
+          "lg_req_w3600",
+          0.03702548464217181
+        ],
+        [
+          "lg_tok_w900",
+          0.03689318032467625
+        ],
+        [
+          "tod_sin",
+          0.03471424865520994
+        ],
+        [
+          "tod_cos",
+          0.033584359537479805
+        ],
+        [
+          "lg_tok_w3600",
+          0.03293271754048604
+        ],
+        [
+          "lg_tok_day",
+          0.02971551755958016
+        ]
+      ]
+    },
+    {
+      "dataset": "burstgpt",
+      "n_train": 7257551,
+      "n_test": 1555190,
+      "spike_thr_p95": 66675.0,
+      "model": "persistence",
+      "features": "-",
+      "train_s": 0.0,
+      "mae": 2812.6529407982302,
+      "rmse": 11599.743890856587,
+      "mean_y": 3016.257542165266,
+      "var_y": 108461071.81383757,
+      "spike_mae": 82528.52656400386,
+      "spike_under": 0.9540904716073147,
+      "spike_ratio": 0.22290750048088553,
+      "n_spike": 10390,
+      "n": 1555190,
+      "r2": -0.24057466963274265
+    },
+    {
+      "dataset": "burstgpt",
+      "n_train": 7257551,
+      "n_test": 1555190,
+      "spike_thr_p95": 66675.0,
+      "model": "seasonal_naive",
+      "features": "-",
+      "train_s": 0.0,
+      "mae": 4150.843891100123,
+      "rmse": 13565.347024801928,
+      "mean_y": 3016.257542165266,
+      "var_y": 108461071.81383762,
+      "spike_mae": 93115.31068334938,
+      "spike_under": 0.9882579403272377,
+      "spike_ratio": 0.07550491190796335,
+      "n_spike": 10390,
+      "n": 1555190,
+      "r2": -0.6966330576112301
+    },
+    {
+      "dataset": "burstgpt",
+      "n_train": 7257551,
+      "n_test": 1555190,
+      "spike_thr_p95": 66675.0,
+      "model": "Linear Regression",
+      "features": "token-aware",
+      "key": "lr",
+      "train_s": 6.204561604999981,
+      "infer_s": 4.341859208999949,
+      "infer_rows_per_s": 358185.2669880107,
+      "train_rows_per_s": 1169712.1347222119,
+      "mae": 2994.877538594435,
+      "rmse": 10100.924971542445,
+      "mean_y": 3016.257542165266,
+      "var_y": 108461071.8138376,
+      "spike_mae": 81900.53938774095,
+      "spike_under": 0.9875842155919153,
+      "spike_ratio": 0.2043543406838259,
+      "n_spike": 10390,
+      "n": 1555190,
+      "r2": 0.05930594659942512
+    },
+    {
+      "dataset": "burstgpt",
+      "n_train": 7257551,
+      "n_test": 1555190,
+      "spike_thr_p95": 66675.0,
+      "model": "Linear Regression",
+      "features": "token-aware, log target",
+      "key": "lr_log",
+      "train_s": 6.247685360000105,
+      "infer_s": 5.015492053999878,
+      "infer_rows_per_s": 310077.25328958075,
+      "train_rows_per_s": 1161638.363939614,
+      "mae": 3475.97174729338,
+      "rmse": 14982.739857292985,
+      "mean_y": 3016.257542165266,
+      "var_y": 108461071.81383762,
+      "spike_mae": 85838.7679407176,
+      "spike_under": 0.9555341674687199,
+      "spike_ratio": 0.2200950813565568,
+      "n_spike": 10390,
+      "n": 1555190,
+      "r2": -1.0697056545468882
+    },
+    {
+      "dataset": "burstgpt",
+      "n_train": 7257551,
+      "n_test": 1555190,
+      "spike_thr_p95": 66675.0,
+      "model": "GBT",
+      "features": "token-aware, log target",
+      "key": "gbt_log",
+      "train_s": 187.98614000600014,
+      "infer_s": 6.35715851100008,
+      "infer_rows_per_s": 244636.02682062815,
+      "train_rows_per_s": 38606.840907358135,
+      "mae": 2350.1165910800664,
+      "rmse": 9609.98171512133,
+      "mean_y": 3016.257542165266,
+      "var_y": 108461071.81383763,
+      "spike_mae": 91153.80373262496,
+      "spike_under": 0.9996150144369587,
+      "spike_ratio": 0.10100776105815443,
+      "n_spike": 10390,
+      "n": 1555190,
+      "r2": 0.14852631436762254,
+      "top_features": [
+        [
+          "lg_req_w300",
+          0.5251055863436825
+        ],
+        [
+          "lg_req_w900",
+          0.09622730476967216
+        ],
+        [
+          "lg_tok_cur",
+          0.09449381434606435
+        ],
+        [
+          "tod_sin",
+          0.03504227431329914
+        ],
+        [
+          "tod_cos",
+          0.0295082564940153
+        ],
+        [
+          "lg_tok_sd900",
+          0.027766976102270212
+        ],
+        [
+          "lg_tok_w3600",
+          0.027135615242523756
+        ],
+        [
+          "lg_req_w3600",
+          0.02545294905095602
+        ]
+      ]
+    },
+    {
+      "dataset": "burstgpt_late",
+      "n_train": 6592190,
+      "n_test": 1412612,
+      "spike_thr_p95": 82102.0,
+      "model": "persistence",
+      "features": "-",
+      "train_s": 0.0,
+      "mae": 9120.059582532216,
+      "rmse": 14470.904543528653,
+      "mean_y": 21451.62131427455,
+      "var_y": 918052774.939511,
+      "spike_mae": 20673.195877859685,
+      "spike_under": 0.5437072594624455,
+      "spike_ratio": 0.973123729912067,
+      "n_spike": 52497,
+      "n": 1412612,
+      "r2": 0.7719008274641774
+    },
+    {
+      "dataset": "burstgpt_late",
+      "n_train": 6592190,
+      "n_test": 1412612,
+      "spike_thr_p95": 82102.0,
+      "model": "seasonal_naive",
+      "features": "-",
+      "train_s": 0.0,
+      "mae": 22838.57857217693,
+      "rmse": 41014.653899324505,
+      "mean_y": 21451.62131427455,
+      "var_y": 918052774.9395115,
+      "spike_mae": 112806.20700230489,
+      "spike_under": 0.9987999314246528,
+      "spike_ratio": 0.2155425864905136,
+      "n_spike": 52497,
+      "n": 1412612,
+      "r2": -0.8323585314495796
+    },
+    {
+      "dataset": "burstgpt_late",
+      "n_train": 6592190,
+      "n_test": 1412612,
+      "spike_thr_p95": 82102.0,
+      "model": "Linear Regression",
+      "features": "token-aware",
+      "key": "lr",
+      "train_s": 4.83098915000005,
+      "infer_s": 4.243952973999967,
+      "infer_rows_per_s": 332852.8870734869,
+      "train_rows_per_s": 1364563.1971663467,
+      "mae": 7269.158116486418,
+      "rmse": 12038.291319995817,
+      "mean_y": 21451.62131427455,
+      "var_y": 918052774.9395108,
+      "spike_mae": 22159.74307855304,
+      "spike_under": 0.6972588909842468,
+      "spike_ratio": 0.90950433345503,
+      "n_spike": 52497,
+      "n": 1412612,
+      "r2": 0.8421436524554536
+    },
+    {
+      "dataset": "burstgpt_late",
+      "n_train": 6592190,
+      "n_test": 1412612,
+      "spike_thr_p95": 82102.0,
+      "model": "Linear Regression",
+      "features": "token-aware, log target",
+      "key": "lr_log",
+      "train_s": 6.272699640999917,
+      "infer_s": 4.158614379000028,
+      "infer_rows_per_s": 339683.3347023808,
+      "train_rows_per_s": 1050933.470002583,
+      "mae": 11264.114105810377,
+      "rmse": 17948.14532670328,
+      "mean_y": 21451.62131427455,
+      "var_y": 918052774.9395113,
+      "spike_mae": 39769.25391909173,
+      "spike_under": 0.6505324113758881,
+      "spike_ratio": 0.8637700438534244,
+      "n_spike": 52497,
+      "n": 1412612,
+      "r2": 0.6491095833900336
+    },
+    {
+      "dataset": "burstgpt_late",
+      "n_train": 6592190,
+      "n_test": 1412612,
+      "spike_thr_p95": 82102.0,
+      "model": "GBT",
+      "features": "token-aware, log target",
+      "key": "gbt_log",
+      "train_s": 173.49921457799996,
+      "infer_s": 5.701452470000277,
+      "infer_rows_per_s": 247763.53173736646,
+      "train_rows_per_s": 37995.50341501029,
+      "mae": 10294.309143523413,
+      "rmse": 18323.77822018488,
+      "mean_y": 21451.62131427455,
+      "var_y": 918052774.9395105,
+      "spike_mae": 52957.65736588572,
+      "spike_under": 0.8462959788178372,
+      "spike_ratio": 0.7062325433425509,
+      "n_spike": 52497,
+      "n": 1412612,
+      "r2": 0.6342684675348379,
+      "top_features": [
+        [
+          "lg_req_w300",
+          0.47539878862142193
+        ],
+        [
+          "lg_req_w900",
+          0.11906540586321729
+        ],
+        [
+          "lg_tok_cur",
+          0.0738733643670946
+        ],
+        [
+          "tod_sin",
+          0.04294333559951003
+        ],
+        [
+          "lg_tok_w3600",
+          0.03454257304092596
+        ],
+        [
+          "lg_tok_w900",
+          0.033444345072355317
+        ],
+        [
+          "lg_req_w3600",
+          0.03308920622626129
+        ],
+        [
+          "tod_cos",
+          0.030960319489674183
+        ]
+      ]
+    }
+  ]
+}

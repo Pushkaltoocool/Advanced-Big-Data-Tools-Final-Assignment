@@ -1,0 +1,57 @@
+{
+  "dataset": "burstgpt",
+  "horizon_min": 3,
+  "cap_tok_per_min": 1.0,
+  "trace_scale": 5.039962704275988e-05,
+  "peak_replicas": 12,
+  "headroom": 1.2,
+  "price": 1.237,
+  "test_minutes": 25920,
+  "policies": [
+    {
+      "policy": "reactive",
+      "slo_met_pct": 97.68132716049382,
+      "p99_delay_s": 92.30350991402906,
+      "max_delay_s": 1203.369971062214,
+      "replica_hours": 468.9,
+      "cost_usd": 580.0293,
+      "mean_replicas": 1.0854166666666667
+    },
+    {
+      "policy": "predictive (LSTM mean)",
+      "slo_met_pct": 95.83333333333334,
+      "p99_delay_s": 446.3227096519607,
+      "max_delay_s": 3675.49939730446,
+      "replica_hours": 454.01666666666665,
+      "cost_usd": 561.6186166666666,
+      "mean_replicas": 1.0509645061728394
+    },
+    {
+      "policy": "predictive (LSTM q90)",
+      "slo_met_pct": 98.06712962962963,
+      "p99_delay_s": 76.75015880082555,
+      "max_delay_s": 1203.369971062214,
+      "replica_hours": 488.3,
+      "cost_usd": 604.0271,
+      "mean_replicas": 1.130324074074074
+    },
+    {
+      "policy": "hybrid max(reactive, q90)",
+      "slo_met_pct": 98.15586419753086,
+      "p99_delay_s": 67.74056938978828,
+      "max_delay_s": 1203.369971062214,
+      "replica_hours": 491.6,
+      "cost_usd": 608.1092000000001,
+      "mean_replicas": 1.137962962962963
+    },
+    {
+      "policy": "oracle",
+      "slo_met_pct": 100.0,
+      "p99_delay_s": 0.0,
+      "max_delay_s": 0.0,
+      "replica_hours": 460.0,
+      "cost_usd": 569.0200000000001,
+      "mean_replicas": 1.0648148148148149
+    }
+  ]
+}

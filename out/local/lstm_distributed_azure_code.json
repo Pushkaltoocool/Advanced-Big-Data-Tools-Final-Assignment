@@ -1,0 +1,51 @@
+{
+  "dataset": "azure_code",
+  "lookback": 30,
+  "horizon": 3,
+  "epochs": 30,
+  "quantile": null,
+  "spark_prep_s": 37.21833390000393,
+  "local_mode": true,
+  "spark": "4.2.0",
+  "runs": [
+    {
+      "train_s": 63.77438030000485,
+      "world": 1,
+      "n_train_total": 7033,
+      "n_test": 1508,
+      "mae": 455178.81581564987,
+      "rmse": 643746.5944401391,
+      "coverage": 0.4297082228116711,
+      "launcher": "mp.spawn",
+      "procs": 1,
+      "wall_s": 78.32765420000214,
+      "speedup": 1.0
+    },
+    {
+      "train_s": 53.186312999998336,
+      "world": 2,
+      "n_train_total": 7028,
+      "n_test": 1508,
+      "mae": 453100.65343169763,
+      "rmse": 634745.1318040638,
+      "coverage": 0.47148541114058357,
+      "launcher": "mp.spawn",
+      "procs": 2,
+      "wall_s": 63.14940099999512,
+      "speedup": 1.1990750383469304
+    },
+    {
+      "train_s": 39.3227423999997,
+      "world": 4,
+      "n_train_total": 6972,
+      "n_test": 1508,
+      "mae": 452856.14016909816,
+      "rmse": 636288.4351225368,
+      "coverage": 0.4946949602122016,
+      "launcher": "mp.spawn",
+      "procs": 4,
+      "wall_s": 52.98624150000251,
+      "speedup": 1.6218192426987326
+    }
+  ]
+}
