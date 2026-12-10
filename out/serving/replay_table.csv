@@ -1,0 +1,4 @@
+run,policy,replicas_max,requests,failed,ttft_p50_s,ttft_p95_s,ttft_p99_s,ttft_max_s,requests_within_slo_pct,minutes_p95_within_slo_pct,replica_minutes,cold_starts_s,first_minute_wants_2,decision_changes
+hybrid,hybrid,2,3927,1,0.43,0.78,1.1,1.6,100.0,100.0,101.0,70.1 / 69.1,19,3
+lstm,lstm,2,3927,0,0.43,0.78,1.09,2.1,99.97,100.0,98.0,70.1 / 69.1,22,3
+reactive,reactive,2,3927,1,0.42,0.77,1.06,1.7,100.0,100.0,101.0,69.1 / 69.1,19,11

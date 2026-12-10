@@ -762,32 +762,34 @@ reactive autoscaler is late and a forecast pays off.
 
     # 16 ── Closed-loop replay ------------------------------------------------------------------
     s = d.slide(
-        "Closed-loop replay on two R9700 GPUs tests the policies with real cold starts",
+        "On real GPUs every scaling policy meets the SLO; the online LSTM is cheapest, the hybrid steadiest",
         """
-Simulation assumes a capacity and a cold start, so we also test the policies against real ones. Each replica is a
-server process pinned to one R9700; starting a replica launches the process and waits for its health endpoint, so
-every cold start, including weight loading and warm-up, is real. The controller replays a 60-minute ramp of the Azure
-code test window, the shaded hour from the forecast figure, in real time. Each minute it sends that minute's requests,
-scaled to the measured capacity, to the least-loaded ready replica, asks the policy for the replica count three minutes
-ahead, and starts replicas or, after five minutes of lower demand, drains and stops them. Results: [[REPLAY]] — the lead
-fills in the measured p95 TTFT, SLO attainment and replica-minutes for reactive, online q0.9 LSTM and hybrid, and the
-one-line interpretation of whether the simulated ordering holds.
-""", subtitle="60-min Azure code ramp · Qwen3.5-9B · engine: [[REPLAY]]")
-    bullets(s, LM, TOP + 0.3, 5.4, 4.2, [
-        "Replica = server process pinned to one GPU; ready when health endpoint answers",
-        "Replays the shaded hour of the Azure code test window in real time",
-        "Least-loaded routing; policy decides replicas 3 min ahead",
-        "Scale down only after 5 min of lower demand (drain, then stop)",
-    ], size=17, gap=12)
-    table(s, LM + 5.8, TOP + 0.3, 6.3, [
-        ["Policy", "p95 TTFT (s)", "SLO attainment (%)", "Replica-min"],
-        ["Reactive", "[[REPLAY]]", "[[REPLAY]]", "[[REPLAY]]"],
-        ["LSTM q0.9 (online)", "[[REPLAY]]", "[[REPLAY]]", "[[REPLAY]]"],
-        ["Hybrid", "[[REPLAY]]", "[[REPLAY]]", "[[REPLAY]]"],
-    ], [1.9, 1.4, 1.7, 1.3], size=14, row_h=0.6, hl_rows=(3,))
-    box(s, LM + 5.8, TOP + 2.95, 6.3, 2.3, "Result", [
-        "[[REPLAY]] measured cold start; does hybrid ≥ reactive hold with real replicas?",
-    ], fill=WARN_LT, hcolor=WARN, hsize=18, bsize=16)
+Simulation assumes a capacity and a cold start, so we tested the policies against real ones. Each replica is a vLLM
+server pinned to one R9700; starting one launches the container and waits for its health endpoint, so every cold start
+is real, and it took 69 to 70 seconds every time. The controller replays the shaded hour of the Azure code test window
+in real time, 3,927 requests, scaled so the peak needs 1.4 replicas at the measured capacity. The table is the honest
+result. With one fixed GPU the end of the window overloads it [[FIXED]]. All three scaling policies kept every request,
+or all but one, within the 2 second SLO, so with only two GPUs we cannot reproduce the SLO differences of the 12-replica
+simulation. What the replay does confirm is the mechanism: the q0.9 LSTM runs online in the controller, asks for the
+second GPU three minutes after reactive and is cheapest; the hybrid never goes below reactive and is the most stable,
+three changes of its request against eleven for reactive scaling.
+""", subtitle="2 × R9700 · vLLM BF16 · Qwen3.5-9B · 60-min Azure code window · 3,927 requests · cold start 69–70 s")
+    table(s, LM, TOP + 0.3, CW, [
+        ["Policy", "p95 TTFT (s)", "max TTFT (s)", "Requests ≤ 2 s (%)", "Replica-min", "Asks for 2nd GPU", "Decision changes"],
+        ["Fixed, 1 GPU (no scaling)", "[[FIXED]]", "[[FIXED]]", "[[FIXED]]", "60", "–", "–"],
+        ["Reactive", "0.77", "1.7", "100.00", "101", "minute 19", "11"],
+        ["LSTM q0.9 (online)", "0.78", "2.1", "99.97", "98", "minute 22", "3"],
+        ["Hybrid", "0.78", "1.6", "100.00", "101", "minute 19", "3"],
+    ], [2.6, 1.3, 1.3, 1.6, 1.3, 1.6, 1.5], size=14, row_h=0.5, hl_rows=(4,))
+    box(s, LM, TOP + 3.0, 5.9, 2.25, "What the replay confirms", [
+        "Cold starts are real: 69–70 s per vLLM replica (≈ one trace minute)",
+        "The LSTM forecasts online inside the controller; same ordering as simulation (q0.9: cheaper, later)",
+        "Hybrid = never below reactive, and 3 vs 11 decision changes",
+    ], hsize=18, bsize=14)
+    box(s, LM + 6.2, TOP + 3.0, 5.9, 2.25, "What it cannot show", [
+        "With 2 GPUs there is one scale-up step: every policy meets the SLO at this load",
+        "SLO gains (+0.5 to +2.2 pp) come from the 12-replica simulation over the full test sets",
+    ], fill=WARN_LT, hcolor=WARN, hsize=18, bsize=14)
 
     # 17 ── Live demo ------------------------------------------------------------------------------
     s = d.slide(

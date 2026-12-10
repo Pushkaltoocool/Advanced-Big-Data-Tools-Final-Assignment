@@ -252,20 +252,23 @@ R9700 32 GB & vLLM (BF16) & 38.1 & 0.11 & 193,784 & 69 \\
 \end{table}
 
 \begin{table}[t]
-\caption{Closed-loop replay of a 60-minute Azure code ramp on two R9700 GPUs (engine: \TBD{llama.cpp or vLLM})}\label{tab:replay}
+\caption{Closed-loop replay of a 60-minute Azure code window on two R9700 GPUs with vLLM replicas (3,927 requests; load scaled so the window peak needs 1.4 replicas at the measured capacity; cold starts 69--70~s). SLO: share of requests with TTFT $\le$ 2~s; 2nd: minute the policy first asked for a second replica; changes: changes of the requested replica count}\label{tab:replay}
 \centering\footnotesize
-\begin{tabular}{@{}lrrr@{}}
+\setlength{\tabcolsep}{3pt}
+\resizebox{\columnwidth}{!}{%
+\begin{tabular}{@{}lrrrrrr@{}}
 \toprule
-Policy & p95 TTFT (s) & SLO attainment (\%) & Replica-min \\
+Policy & p95 TTFT (s) & max (s) & SLO (\%) & Replica-min & 2nd & Changes \\
 \midrule
-Reactive & \TBD{} & \TBD{} & \TBD{} \\
-LSTM q0.9 & \TBD{} & \TBD{} & \TBD{} \\
-Hybrid & \TBD{} & \TBD{} & \TBD{} \\
+Fixed, 1 replica & FIXED_P95 & FIXED_MAX & FIXED_SLO & 60 & -- & -- \\
+Reactive & 0.77 & 1.7 & 100.00 & 101 & 19 & 11 \\
+LSTM q0.9 & 0.78 & 2.1 & 99.97 & 98 & 22 & 3 \\
+Hybrid & 0.78 & 1.6 & 100.00 & 101 & 19 & 3 \\
 \bottomrule
-\end{tabular}
+\end{tabular}}
 \end{table}
 
-\TBD{One or two sentences interpreting Table~\ref{tab:replay}: measured cold start, whether the hybrid's SLO ordering from simulation holds with real replicas.}
+All runs served 3,927 requests (one or none per run failed with a server disconnect). Starting a second vLLM replica took 69--70~s every time, about one trace minute; in the reactive and hybrid runs the p95 TTFT rises to 1.4--1.5~s in the minute the second replica is starting. At this load every scaling policy kept all requests or all but one within the SLO, so with two GPUs the replay cannot reproduce the SLO differences of the simulation, where a 12-replica fleet crosses many more capacity steps; FIXED_SENTENCE The replay does confirm the mechanism and the simulated ordering of the decisions. The q0.9 LSTM running online in the controller asked for the second replica at minute 22, three minutes after the reactive rule, and used the fewest replica-minutes (98), with the only request above 2~s; the hybrid, which never asks for less than the reactive rule, scaled at minute 19 like the reactive policy. The difference is stability: the reactive request changed eleven times between one and two replicas as the load fluctuated around one replica's capacity, and only the five-minute cooldown prevented flapping, while the quantile forecast kept the hybrid's request steady (three changes).
 
 \subsection{Limitations}
 The real-GPU replay covers a single one-hour window and at most two replicas, so it validates the mechanism rather than the statistics, which come from simulation. The simulator assumes a fluid queue, a fixed per-replica capacity in tokens per minute, and a cold start equal to the forecast horizon; it ignores the different costs of prefill and decode tokens and request-level batching effects. The Azure traces cover one week each, so their test sets span 1,296 minutes. BurstGPT's test window carries much less load than its training window. EMR scale-out numbers come from one run per configuration on spot or on-demand workers, with on-demand core workers for one and four workers (and per-second on three) and spot workers otherwise; all workers are m5.xlarge, so the market changes price, not hardware.
