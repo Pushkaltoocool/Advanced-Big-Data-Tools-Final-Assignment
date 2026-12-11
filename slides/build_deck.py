@@ -618,14 +618,14 @@ the safety property.
         "Spark scales out on EMR: near-linear ETL, 3.1× to 18.9× end-to-end speedup at 6 workers",
         """
 Now the big-data side. We ran on EMR 7.12 in Seoul with one to six m5.xlarge workers, over all 54.7
-million requests, one run per worker count. Two tasks: a per-request model
+million requests; at three and six workers we ran each task three times. Two tasks: a per-request model
 predicting each request's output tokens, about 38 million training rows, and a per-second series with 21.2
 million buckets. ETL throughput grows almost linearly, to 1.53 million rows per second on six workers. The
 per-second task reaches 3.09 times at six workers, an efficiency of 0.52; its aggregation stage scales least.
 The per-request task is superlinear: 10.4 times at three workers and 18.9 at six. Bigger clusters were not
 more expensive: at on-demand prices the per-request run costs 2.45 dollars on one worker and 45 cents on six,
-because it finishes nineteen times sooner. The next slide shows why one worker is so slow.
-""", subtitle="EMR 7.12 · Spark 3.5.6 · m5.xlarge (2 × 2-core, 4.5 GB executors) · ap-northeast-2 · 54.7M requests · one run each")
+because it finishes nineteen times sooner. Repeats vary by under 5 percent at three workers and 0.5 at six.
+""", subtitle="EMR 7.12 · Spark 3.5.6 · m5.xlarge (2 × 2-core, 4.5 GB executors) · 54.7M requests · p = 3, 6: 3 runs each")
     image(s, "emr_scaling", LM, TOP + 0.15, CW, 2.95)
     table(s, LM, TOP + 3.2, CW, [
         ["Workers p", "Per-request T (s)", "S", "E = S/p", "Cost (USD)", "Per-second T (s)", "S", "E = S/p", "Cost (USD)"],
@@ -636,7 +636,7 @@ because it finishes nineteen times sooner. The next slide shows why one worker i
         ["6", "819", "18.95", "3.16", "0.45", "821", "3.09", "0.52", "0.45"],
     ], [1.0, 1.7, 0.9, 1.0, 1.1, 1.7, 0.9, 1.0, 1.1], size=13, row_h=0.3, bold_cells={(5, 2), (5, 6)})
     text(s, LM, TOP + 5.1, CW, 0.35, [dict(
-        t="Cost = (p+1) × T × 0.284 USD/h (on-demand) · p = 6: ~67k rows/s end-to-end, 1.53M rows/s ETL",
+        t="Cost = (p+1) × T × 0.284 USD/h · 3 runs: p = 3 per-request 1,484 ± 58 s, p = 6 823 ± 4 s · 1.53M rows/s ETL",
         size=12, color=MUTED, italic=True)])
 
     # 12b ── Spark UI evidence -------------------------------------------------------------
