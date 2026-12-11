@@ -6,6 +6,7 @@
 #   bash aws/gpu/gpu.sh clone <ami> <n> [type] # n replicas from the AMI, warmed once, left stopped
 #   bash aws/gpu/gpu.sh coldstart <iid> [reps] # stop/start cycles: start->running->healthy + vLLM phases
 #   bash aws/gpu/gpu.sh ssh <iid> [cmd]
+#   bash aws/gpu/gpu.sh cap <iid> [hours]       # OS shutdown after N hours (on-demand: terminates)
 #   bash aws/gpu/gpu.sh list | stopall | terminateall
 set -euo pipefail
 REGION=ap-northeast-2; TAG=inferflow-gpu; KEY=inferflow-gpu; PEM=~/.ssh/inferflow-gpu.pem; SG_NAME=inferflow-gpu
@@ -34,7 +35,8 @@ run() {  # ami type userdata-file|- name
   local sg; sg=$(ensure_net)
   local ud=(); [ "$3" != - ] && ud=(--user-data file://$3)
   local mk=(); [ "${SPOT:-0}" = 1 ] && mk=(--instance-market-options 'MarketType=spot,SpotOptions={SpotInstanceType=persistent,InstanceInterruptionBehavior=stop}')
-  A ec2 run-instances "${mk[@]}" --image-id $1 --instance-type $2 --key-name $KEY --security-group-ids $sg \
+  local sd=(); [ "${SPOT:-0}" = 1 ] || sd=(--instance-initiated-shutdown-behavior terminate)   # on-demand: OS shutdown = terminate
+  A ec2 run-instances "${mk[@]}" "${sd[@]}" --image-id $1 --instance-type $2 --key-name $KEY --security-group-ids $sg \
     --block-device-mappings 'DeviceName=/dev/sda1,Ebs={VolumeSize=120,VolumeType=gp3,Iops=6000,Throughput=500}' \
     "${ud[@]}" --tag-specifications "ResourceType=instance,Tags=[{Key=project,Value=$TAG},{Key=Name,Value=$4}]" \
     --query 'Instances[0].InstanceId' --output text
@@ -71,6 +73,7 @@ coldstart)   # restart of a stopped replica = what the autoscaler pays on every 
     echo -e "$r\t$(python -c "print(round($t1-$t0,1))")\t$(python -c "print(round($t2-$t0,1))")\t$bl" | tee -a $f
   done ;;
 ssh) iid=$2; shift 2; SSH $iid "$@" ;;
+cap) SSH $2 "sudo shutdown -h +$(( ${3:-6} * 60 ))" && log "$2 shuts down in ${3:-6} h" ;;   # hard runtime cap
 list) A ec2 describe-instances --filters Name=tag:project,Values=$TAG Name=instance-state-name,Values=pending,running,stopping,stopped \
         --query 'Reservations[].Instances[].[InstanceId,InstanceType,State.Name,PublicIpAddress,Tags[?Key==`Name`]|[0].Value]' --output text ;;
 stopall) ids=$(A ec2 describe-instances --filters Name=tag:project,Values=$TAG Name=instance-state-name,Values=running,pending --query 'Reservations[].Instances[].InstanceId' --output text)
