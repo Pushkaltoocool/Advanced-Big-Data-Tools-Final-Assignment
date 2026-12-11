@@ -28,14 +28,12 @@ Serving an LLM costs GPU-hours. Over-provisioning wastes them; under-provisionin
 
 \textit{Contributions.} (C1) A reproducible Spark pipeline on AWS EMR that converts 54.7M public LLM requests into per-minute and per-second token-load series and per-request training rows, with MLlib models trained on Spark DataFrames and a PyTorch LSTM trained data-parallel through TorchDistributor. (C2) An evaluation showing that mean-optimal forecasts under-predict spikes and can make a predictive autoscaler worse than a reactive one. (C3) Capacity-oriented forecasting: a 0.9-quantile LSTM trained with the pinball loss, and a hybrid policy that can only add capacity relative to reactive scaling; it improves SLO attainment on all three traces. (C4) A strong-scaling study on 1--6 EMR workers and a closed-loop validation method that replays a trace against real GPU replicas.
 
-Section~\ref{sec:related} reviews related work, Section~\ref{sec:method} describes the method, Section~\ref{sec:setup} the data and setup, Section~\ref{sec:results} the results, and Section~\ref{sec:concl} concludes.
-
 \section{Related Work}\label{sec:related}
 \textit{LLM serving and autoscaling.} vLLM~\cite{kwon2023vllm} raised per-GPU throughput with paged KV-cache management; ServerlessLLM~\cite{fu2024serverlessllm} targets the cold-start latency of loading model checkpoints. Ahmadpanah et al.~\cite{ahmadpanah2026} scale LLM replicas reactively on token-aware signals. SageServe~\cite{jaiswal2025sageserve} uses forecast-aware scaling for LLM serving in cloud data centers, and DynamoLLM~\cite{stojkovic2025dynamollm} reconfigures inference clusters for energy efficiency; it also released the Azure LLM Inference 2024 trace we use. BurstGPT~\cite{wang2024burstgpt} characterises bursty LLM workloads from a production service.
 
 \textit{Workload forecasting.} Predictive autoscaling with time-series models for cloud workloads goes back at least to Roy et al.~\cite{roy2011autoscaling}; Kumar et al.~\cite{kumar2018lstm} forecast data-center workload with LSTM networks~\cite{hochreiter1997lstm}. Quantile regression~\cite{koenker1978} estimates conditional quantiles by minimising the pinball loss, and recurrent quantile and probabilistic forecasters~\cite{wen2017mqrnn,salinas2020deepar} apply it to demand forecasting. These works evaluate forecasts by accuracy; we evaluate them by the autoscaling outcome they produce.
 
-\textit{Big-data tools.} Spark's resilient distributed datasets (RDDs)~\cite{zaharia2012rdd} provide fault-tolerant, partitioned in-memory computation; the DataFrame API and its Catalyst optimizer~\cite{armbrust2015sparksql} compile declarative queries into RDD stages; MLlib~\cite{meng2016mllib} trains models on DataFrames. PyTorch~\cite{paszke2019pytorch} with DistributedDataParallel (DDP)~\cite{li2020ddp} trains deep networks data-parallel. Our pipeline uses each where it fits.
+\textit{Big-data tools.} Spark's resilient distributed datasets (RDDs)~\cite{zaharia2012rdd} provide fault-tolerant, partitioned in-memory computation; the DataFrame API and its Catalyst optimizer~\cite{armbrust2015sparksql} compile declarative queries into RDD stages; MLlib~\cite{meng2016mllib} trains models on DataFrames. PyTorch~\cite{paszke2019pytorch} with DistributedDataParallel (DDP)~\cite{li2020ddp} trains deep networks data-parallel.
 
 \section{Methodology}\label{sec:method}
 \subsection{Problem formulation}
@@ -145,7 +143,7 @@ The q0.9 LSTM has a higher MAE by design (Table~\ref{tab:acc}), but it covers 93
 
 \begin{figure*}[t]
 \centering
-\includegraphics[width=0.78\textwidth]{forecast_q90.pdf}
+\includegraphics[width=0.74\textwidth]{forecast_q90.pdf}
 \caption{Azure code test window: actual token load, LSTM mean forecast and LSTM 0.9-quantile forecast ($h=3$ min). The shaded hour is the window replayed on real GPUs (Section~\ref{sec:replay}).}
 \label{fig:forecast}
 \end{figure*}
@@ -181,7 +179,7 @@ Oracle & 100.00 / 460.0 & 100.00 / 112.5 & 100.00 / 184.8 & 100.00 / 112.5 \\
 \end{figure*}
 
 \subsection{Distributed LSTM training}
-With 1, 2 and 4 DDP processes on the laptop (Azure code, after 37.2~s of Spark sequence preparation), training takes 63.8, 53.2 and 39.3~s (1.62$\times$) and test MAE is 455.2k, 453.1k and 452.9k tokens/min, so data-parallel training preserves accuracy. The speedup is sub-linear because the model is small (53,825 parameters) and all ranks share one 8-thread CPU. On Windows the ranks use \texttt{torch.multiprocessing.spawn} (TorchDistributor's \texttt{torchrun} fails there); the same function runs under TorchDistributor on Linux. \textit{CPU vs.\ GPU training.} On one R9700 the BurstGPT LSTM trains 1.7$\times$ faster than on a Ryzen~9 9950X3D CPU (71 vs.\ 123~s, MAE 2,382 vs.\ 2,387); the small Azure code set gains only 1.16$\times$ (5.1 vs.\ 5.9~s, MAE 464k vs.\ 473k). With the vendor MIOpen LSTM kernels the GPU model did not train (Azure MAE 3.7M), so accuracy was kept only with PyTorch's native kernels. On an AWS L4, cuDNN works: BurstGPT trains in 15.5~s (MAE 2,384), 8$\times$ faster than the Ryzen and 4.6$\times$ faster than the R9700.
+With 1, 2 and 4 DDP processes on the laptop (Azure code, after 37.2~s of Spark sequence preparation), training takes 63.8, 53.2 and 39.3~s (1.62$\times$) and test MAE is 455.2k, 453.1k and 452.9k tokens/min, so data-parallel training preserves accuracy. The speedup is sub-linear because the model is small (53,825 parameters) and all ranks share one 8-thread CPU. \textit{CPU vs.\ GPU training.} On one R9700 the BurstGPT LSTM trains 1.7$\times$ faster than on a Ryzen~9 9950X3D CPU (71 vs.\ 123~s, MAE 2,382 vs.\ 2,387); the small Azure code set gains only 1.16$\times$ (5.1 vs.\ 5.9~s, MAE 464k vs.\ 473k). With the vendor MIOpen LSTM kernels the GPU model did not train (Azure MAE 3.7M), so accuracy was kept only with PyTorch's native kernels. On an AWS L4, cuDNN works: BurstGPT trains in 15.5~s (MAE 2,384), 8$\times$ faster than the Ryzen and 4.6$\times$ faster than the R9700.
 
 
 \subsection{Scaling the Spark pipeline on EMR}
@@ -270,7 +268,7 @@ Most SLO results come from the fluid-queue simulation, which assumes a fixed cap
 Forecast accuracy and autoscaling quality diverge: mean-optimal token-load forecasts under-predict spikes and can make a predictive autoscaler worse than a reactive one. A 0.9-quantile LSTM combined with the reactive rule is never below reactive scaling and raised SLO attainment by 0.47--2.16~pp on three public traces for 1.6--4.8\% more replica-hours. The quantile sets the SLO/cost trade-off, and a fixed high quantile is safer than one tuned on drifting data. On real AWS L4 VMs the hybrid reduced requests over the SLO from 27 to 1 for 2.6\% more cost, and a prefill/decode capacity model showed that a single tokens/min capacity misjudges replica needs by up to 2$\times$. Spark DataFrames carry the ETL, features and MLlib training over 54.7M requests, and TorchDistributor connects them to PyTorch DDP without loss of accuracy. Future work: use the capacity model in the autoscaler, prefer fast-returning replicas at scale-in, and replay longer windows with larger fleets.
 
 \section*{Individual Contributions}
-\TBD{Pushkal Vashist (202608447): \ldots; Lee Si Jie Joden (202608439): \ldots}
+Pushkal Vashist (202608447): Spark pipeline (ETL, aggregation, features, MLlib) and EMR scale-out runs; mean and quantile LSTM and DDP; simulator and hybrid policy; GPU serving, replay and AWS L4 experiments; most of the paper. Lee Si Jie Joden (202608439): literature on forecasting and baseline selection; feature and split design; EMR accuracy run and metric checks; spike-error analysis; forecasting-results draft.
 
 \bibliographystyle{IEEEtran}
 \bibliography{references}

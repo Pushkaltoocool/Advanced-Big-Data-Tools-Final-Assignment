@@ -520,5 +520,5 @@ All numbers are from the paper (`paper/inferflow.pdf`); the source files are lis
 
 | Member | Student ID | Contributions |
 |---|---|---|
-| Pushkal Vashist | 202608447 | TODO |
-| Lee Si Jie Joden | 202608439 | TODO |
+| Pushkal Vashist | 202608447 | Spark pipeline (ETL, aggregation, features, MLlib) and EMR scale-out runs with Spark UI/cost analysis; mean and quantile LSTM, TorchDistributor DDP; simulator and hybrid policy; GPU serving, replay controller, AWS L4 experiments and capacity model; paper system, method and results |
+| Lee Si Jie Joden | 202608439 | Literature on forecasting and baseline selection; feature and split design; EMR accuracy run and metric checks; spike-error analysis; drafts of the models and forecasting-results sections |

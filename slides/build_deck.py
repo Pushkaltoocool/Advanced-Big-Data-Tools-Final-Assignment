@@ -4,7 +4,7 @@
 
 All numbers come from paper/inferflow.tex (and the serving measurements listed in
 the task brief). Closed-loop replay results are not available yet and appear as
-the visible placeholder [[CONTRIB]] for individual contributions.
+the individual contributions on the last slide.
 The script runs a rough text-fit check and exits non-zero if any text box is
 likely to overflow its bounds.
 """
@@ -885,13 +885,20 @@ more cost. Next: put the prefill/decode capacity model inside the autoscaler, an
     s = d.slide(
         "Individual contributions — and thank you",
         """
-Finally, our individual contributions. [[CONTRIB]] — each of us summarises in one or two sentences what we built:
-the Spark pipeline and EMR runs, the models and the distributed LSTM, the simulator and policies, the GPU serving and
-replay, and the paper. All code, the EMR scripts, result files and reproduction steps are in the repository on screen.
+Finally, our individual contributions. Pushkal built the Spark pipeline and ran the EMR scale-out study, trained
+the LSTMs including the distributed version, wrote the simulator and the hybrid policy, and ran the GPU serving,
+replay and AWS experiments. Joden reviewed the forecasting literature, chose the baselines, designed the features
+and the split, ran and checked the EMR accuracy run, and analysed the spike errors. Everything is in the repository.
 Thank you for listening; we are happy to take questions.
 """)
-    for i, name in enumerate(["Pushkal Vashist (202608447)", "Lee Si Jie Joden (202608439)"]):
-        box(s, LM + i * 6.15, TOP + 0.2, 5.95, 3.0, name, ["[[CONTRIB]]"], hsize=22, bsize=18)
+    contrib = [("Pushkal Vashist (202608447)", ["Spark pipeline + EMR scale-out, Spark UI / cost",
+                                                 "LSTM (mean, q0.9) + TorchDistributor DDP",
+                                                 "Simulator, hybrid policy, GPU serving, replay, AWS L4"]),
+               ("Lee Si Jie Joden (202608439)", ["Forecasting literature, baseline selection",
+                                                 "Feature + split design; EMR accuracy run",
+                                                 "Spike-error analysis; forecasting-results draft"])]
+    for i, (name, items) in enumerate(contrib):
+        box(s, LM + i * 6.15, TOP + 0.2, 5.95, 3.0, name, items, hsize=22, bsize=19)
     rect(s, LM, TOP + 3.5, CW, 1.7, ACCENT_LT, None, MSO_SHAPE.ROUNDED_RECTANGLE)
     text(s, LM, TOP + 3.55, CW, 1.6, [
         dict(t="Thank you — questions?", size=30, bold=True, color=ACCENT),
