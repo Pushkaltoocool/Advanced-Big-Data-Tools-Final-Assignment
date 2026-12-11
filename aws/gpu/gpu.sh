@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # InferFlow GPU replicas on EC2 (Seoul). Instances are tagged project=inferflow-gpu.
-#   bash aws/gpu/gpu.sh launch [type]          # g6.xlarge default; installs vLLM + Qwen3.5-9B (user-data)
+#   [SPOT=1] bash aws/gpu/gpu.sh launch [type] # g6.xlarge default; SPOT=1: persistent spot (stop on interruption); installs vLLM + Qwen3.5-9B (user-data)
 #   bash aws/gpu/gpu.sh wait <iid>             # until vLLM answers /health; prints URL
 #   bash aws/gpu/gpu.sh bake <iid>             # stop + create AMI "inferflow-qwen35-9b"
 #   bash aws/gpu/gpu.sh clone <ami> <n> [type] # n replicas from the AMI, warmed once, left stopped
@@ -33,10 +33,14 @@ base_ami() {
 run() {  # ami type userdata-file|- name
   local sg; sg=$(ensure_net)
   local ud=(); [ "$3" != - ] && ud=(--user-data file://$3)
-  A ec2 run-instances --image-id $1 --instance-type $2 --key-name $KEY --security-group-ids $sg \
+  local mk=(); [ "${SPOT:-0}" = 1 ] && mk=(--instance-market-options 'MarketType=spot,SpotOptions={SpotInstanceType=persistent,InstanceInterruptionBehavior=stop}')
+  A ec2 run-instances "${mk[@]}" --image-id $1 --instance-type $2 --key-name $KEY --security-group-ids $sg \
     --block-device-mappings 'DeviceName=/dev/sda1,Ebs={VolumeSize=120,VolumeType=gp3,Iops=6000,Throughput=500}' \
     "${ud[@]}" --tag-specifications "ResourceType=instance,Tags=[{Key=project,Value=$TAG},{Key=Name,Value=$4}]" \
     --query 'Instances[0].InstanceId' --output text
+}
+spot_settle() {  # a stopped spot instance can only be started once its request leaves marked-for-stop
+  while [ "$(A ec2 describe-spot-instance-requests --filters Name=instance-id,Values=$1 --query 'SpotInstanceRequests[0].Status.Code' --output text)" = marked-for-stop ]; do sleep 5; done
 }
 health() { curl -sf -m 3 http://$(ip_of $1):8000/health >/dev/null 2>&1; }
 
@@ -59,6 +63,7 @@ coldstart)   # restart of a stopped replica = what the autoscaler pays on every 
   for r in $(seq 1 ${3:-3}); do
     if [ "$(A ec2 describe-instances --instance-ids $2 --query 'Reservations[0].Instances[0].State.Name' --output text)" != stopped ]; then
       A ec2 stop-instances --instance-ids $2 >/dev/null; A ec2 wait instance-stopped --instance-ids $2; fi
+    spot_settle $2
     t0=$(date +%s.%N); A ec2 start-instances --instance-ids $2 >/dev/null
     A ec2 wait instance-running --instance-ids $2; t1=$(date +%s.%N)
     until health $2; do sleep 1; done; t2=$(date +%s.%N)

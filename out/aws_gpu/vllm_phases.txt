@@ -1,0 +1,8 @@
+Dec 11 03:42:11 ip-172-31-36-132 vllm[6934]: (EngineCore pid=6934) INFO 12-11 03:42:11 [model_runner.py:461] Model loading took 10.28 GiB memory and 4.752656 seconds
+Dec 11 03:42:27 ip-172-31-36-132 vllm[6934]: (EngineCore pid=6934) INFO 12-11 03:42:27 [model_runner.py:1247] Graph capturing finished in 12 secs, took 0.56 GiB
+Dec 11 03:42:29 ip-172-31-36-132 vllm[6934]: (EngineCore pid=6934) INFO 12-11 03:42:29 [core.py:452] init engine (profile, create kv cache, warmup model) took 17.82 s
+Dec 11 03:43:09 ip-172-31-36-132 vllm[7870]: (EngineCore pid=7870) INFO 12-11 03:43:09 [default_loader.py:572] Loading weights took 5.34 seconds
+Dec 11 03:43:09 ip-172-31-36-132 vllm[7870]: (EngineCore pid=7870) INFO 12-11 03:43:09 [base_loader.py:261] Online quantization as part of model loading took 0.13 seconds
+Dec 11 03:43:10 ip-172-31-36-132 vllm[7870]: (EngineCore pid=7870) INFO 12-11 03:43:10 [model_runner.py:461] Model loading took 10.28 GiB memory and 6.560643 seconds
+Dec 11 03:43:26 ip-172-31-36-132 vllm[7870]: (EngineCore pid=7870) INFO 12-11 03:43:26 [model_runner.py:1247] Graph capturing finished in 12 secs, took 0.56 GiB
+Dec 11 03:43:28 ip-172-31-36-132 vllm[7870]: (EngineCore pid=7870) INFO 12-11 03:43:28 [core.py:452] init engine (profile, create kv cache, warmup model) took 18.07 s

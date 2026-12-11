@@ -692,7 +692,7 @@ CPU. On a cluster with one rank per node, compute would not be shared.
 
     # 14 ── Hardware: AWS vs local -------------------------------------------------------
     s = d.slide(
-        "Spark runs on AWS; serving a 9B model needs a real GPU — the laptop cannot meet the SLO",
+        "Three platforms: AWS (EMR + L4 GPU), a local R9700 server, a laptop that cannot meet the SLO",
         """
 We used three platforms. The Spark pipeline ran on AWS EMR: m5.xlarge nodes, two executors of two cores and
 4.5 gigabytes per worker, Spark 3.5.6 on EMR 7.12 in Seoul. The same script ran locally on the laptop, an
@@ -702,12 +702,13 @@ serving Qwen3.5-9B on the laptop gives under two output tokens per second at any
 tokens after 14 to 24 seconds, so its capacity at our SLO is zero. And prediction quality does not depend
 on where training runs: DDP kept MAE at 455 to 453 thousand, and the R9700 trains the BurstGPT LSTM
 1.7 times faster than the Ryzen CPU with the same MAE, but only after we switched off AMD's MIOpen LSTM
-kernels, with which the model did not learn at all.
+kernels, with which the model did not learn at all. On an AWS L4, NVIDIA's cuDNN kernels work and train it
+eight times faster than the CPU, same accuracy.
 """)
     plats = [
-        ("AWS EMR (Spark)", ["m5.xlarge primary + 1–6 m5.xlarge workers",
-                             "2 executors × 2 cores × 4.5 GB",
-                             "EMR 7.12 · Spark 3.5.6 · ap-northeast-2"], ACCENT_LT, ACCENT),
+        ("AWS (Seoul)", ["EMR 7.12 · Spark 3.5.6: 1–6 m5.xlarge workers",
+                         "GPU: g6.2xlarge, NVIDIA L4 24 GB (spot)",
+                         "LSTM on L4 (cuDNN): 8× faster than Ryzen CPU"], ACCENT_LT, ACCENT),
         ("Laptop", ["Intel i7-1185G7 CPU · Iris Xe iGPU",
                     "Spark local[8]; LSTM + DDP training",
                     "Qwen3.5-9B: 1.46 / 1.63 tok/s → 0 capacity at SLO"], CARD, INK),
@@ -725,29 +726,31 @@ kernels, with which the model did not learn at all.
 
     # 15 ── GPU serving ----------------------------------------------------------------------
     s = d.slide(
-        "Real GPU serving: vLLM has 3× the capacity, but a ~70 s cold start makes forecasting essential",
+        "Real GPU serving, local vs AWS: the R9700 has 2.4× an AWS L4's capacity; cold starts are 1–2.5 min",
         """
-These are measured serving profiles for Qwen3.5-9B on one R9700, with 256 input and 64 output tokens. The SLO
-is a p95 time to first token of at most 2 seconds and a p95 time per output token of at most 0.1 seconds;
-capacity is the highest token rate that still meets it. llama.cpp with Q4_K_M gives 78.9 output tokens per
-second for one stream and a capacity of 62,040 tokens per minute, and cold-starts in 0.8 seconds warm, 3.3
-with the cache dropped. vLLM in BF16 is slower per stream, 38.1 tokens per second, but batches much better:
-193,784 tokens per minute, about three times llama.cpp. The price is a cold start of about 69 seconds warm
-and 79 dropped. That is exactly where a reactive autoscaler is late and a forecast pays off.
-""", subtitle="Qwen3.5-9B on one AMD Radeon AI PRO R9700 32 GB · 256 in / 64 out tokens · SLO: p95 TTFT ≤ 2 s, p95 TPOT ≤ 0.1 s")
+These are measured serving profiles for Qwen3.5-9B, 512 input and 128 output tokens on the GPUs. Capacity is
+the highest token rate that still meets the SLO: p95 time to first token of at most 2 seconds and p95 time per
+output token of at most 0.1 seconds. The laptop cannot meet it at all. On one R9700, vLLM in BF16 reaches
+193,784 tokens per minute, three times llama.cpp, but needs about 69 seconds to cold-start. On AWS we ran the
+same benchmark on a g6.2xlarge spot instance with an NVIDIA L4: 80,344 tokens per minute in FP8, 41 percent of
+the R9700, which is 12 cents per million tokens at the spot price. Restarting vLLM there takes about a minute,
+but starting a stopped VM took 147 seconds, and the next start failed: no spot capacity. In the cloud, cold
+starts are longer and not even guaranteed, which is exactly where forecasting pays off.
+""", subtitle="Qwen3.5-9B · laptop 256/64, GPUs 512/128 in/out tokens · SLO: p95 TTFT ≤ 2 s, p95 TPOT ≤ 0.1 s")
     table(s, LM, TOP + 0.3, CW, [
         ["Hardware", "Engine", "Out tok/s", "p95 TTFT (s)", "Cap. at SLO (tok/min)",
-         "Cold start warm / dropped"],
-        ["i7-1185G7 CPU", "llama.cpp", "1.46", "24.2", "0", "—"],
-        ["Iris Xe iGPU", "llama.cpp (Vulkan)", "1.63", "14.2", "0", "—"],
-        ["R9700 32 GB", "llama.cpp Q4_K_M", "78.9", "0.19", "62,040", "0.8 s / 3.3 s"],
-        ["R9700 32 GB", "vLLM BF16", "38.1", "0.11", "193,784", "~69 s / ~79 s"],
-    ], [1.6, 1.9, 1.7, 1.3, 2.3, 2.6], size=14, row_h=0.5, hl_rows=(3, 4),
-        bold_cells={(3, 2), (4, 4), (3, 5)})
-    stat(s, LM, TOP + 3.15, 3.8, 2.1, "78.9 tok/s", "llama.cpp single stream; cold start 0.8 s", bigsize=32)
-    stat(s, LM + 4.15, TOP + 3.15, 3.8, 2.1, "3.1×", "vLLM capacity at SLO vs llama.cpp (193,784 vs 62,040 tok/min)",
+         "Cold start"],
+        ["i7-1185G7 CPU (laptop)", "llama.cpp", "1.46", "24.2", "0", "—"],
+        ["Iris Xe iGPU (laptop)", "llama.cpp (Vulkan)", "1.63", "14.2", "0", "—"],
+        ["R9700 32 GB (local)", "llama.cpp Q4_K_M", "78.9", "0.19", "62,040", "0.8 s"],
+        ["R9700 32 GB (local)", "vLLM BF16", "38.1", "0.11", "193,784", "~69 s"],
+        ["AWS L4 24 GB (g6.2xlarge)", "vLLM FP8", "23.9", "0.13", "80,344", "53–66 s; VM 147 s"],
+    ], [2.4, 1.9, 1.4, 1.4, 2.2, 2.1], size=13, row_h=0.44, hl_rows=(4, 5),
+        bold_cells={(4, 4), (5, 4), (5, 5)})
+    stat(s, LM, TOP + 3.15, 3.8, 2.1, "2.4×", "R9700 vLLM capacity vs AWS L4 (193,784 vs 80,344 tok/min)", bigsize=36)
+    stat(s, LM + 4.15, TOP + 3.15, 3.8, 2.1, "$0.12", "per million tokens at the SLO on AWS L4 spot ($0.58/h; $0.25 on-demand)",
          bigsize=36)
-    stat(s, LM + 8.3, TOP + 3.15, 3.8, 2.1, "~69 s", "vLLM cold start (warm cache); ~79 s dropped cache",
+    stat(s, LM + 8.3, TOP + 3.15, 3.8, 2.1, "147 s", "AWS VM cold start; next start failed (no spot capacity)",
          color=WARN, bigsize=36)
 
     # 16 ── Closed-loop replay ------------------------------------------------------------------

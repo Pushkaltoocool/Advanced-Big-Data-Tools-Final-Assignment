@@ -28,6 +28,7 @@
     "C:\\Users\\USER\\Documents\\GitHub\\Advanced-Big-Data-Tools-Final-Assignment\\out\\local\\lstm_distributed_azure_code.json"
   ],
   "serving_hw": [
+    "C:\\Users\\USER\\Documents\\GitHub\\Advanced-Big-Data-Tools-Final-Assignment\\out\\serving\\profile_g6.2xlarge-L4-vllm-fp8.json",
     "C:\\Users\\USER\\Documents\\GitHub\\Advanced-Big-Data-Tools-Final-Assignment\\out\\serving\\profile_laptop-cpu-llamacpp-q4km.json",
     "C:\\Users\\USER\\Documents\\GitHub\\Advanced-Big-Data-Tools-Final-Assignment\\out\\serving\\profile_laptop-igpu-vulkan-q4km.json",
     "C:\\Users\\USER\\Documents\\GitHub\\Advanced-Big-Data-Tools-Final-Assignment\\out\\serving\\profile_r9700-llamacpp-q4km.json",

@@ -416,6 +416,19 @@ bash aws/gpu/gpu.sh stopall                     # stop all tagged instances
 bash aws/gpu/gpu.sh terminateall                # terminate all tagged instances (AMI/snapshots are kept; deregister separately)
 ```
 
+**Measured run (11 Dec 2026).** The account's on-demand G quota is still 0, but 16 vCPUs of G spot were approved, so the benchmark ran on one persistent-spot `g6.2xlarge` (NVIDIA L4 24 GB, 8 vCPU EPYC 7R13, vLLM 0.35, Qwen3.5-9B FP8), about one hour, roughly 0.60 USD:
+
+```bash
+export MSYS_NO_PATHCONV=1                                  # Git Bash on Windows: keep /dev/sda1 as is
+SPOT=1 bash aws/gpu/gpu.sh launch g6.2xlarge               # ~5 min to healthy (setup 384 s incl. first compile)
+# copy src/, aws/gpu/bench.sh and out/series_box/ (the R9700 run's series) to ~/repo, then on the instance:
+sudo bash aws/gpu/bench.sh g6.2xlarge-L4-vllm-fp8         # profile, 3 process cold starts, LSTM GPU/CPU -> out/aws_gpu/
+bash aws/gpu/gpu.sh coldstart <iid> 2                      # whole-VM stop/start cold start
+bash aws/gpu/gpu.sh terminateall                           # and cancel the spot request
+```
+
+Results: capacity at the SLO 80,344 tok/min (C = 16; R9700 vLLM BF16: 193,784), 23.9 out tok/s and p95 TTFT 0.13 s at C = 1; vLLM process restart 53–66 s; whole VM 147 s from start to healthy (17.6 s to `running`, 52.7 s loading weights from a lazily restored EBS volume), and the second start failed with `InsufficientInstanceCapacity` (no spot capacity). At 0.58 USD/h spot (1.20 on-demand) that is 0.12 USD (0.25) per million tokens at the SLO. LSTM training on the L4 with cuDNN: Azure code 1.4 s, BurstGPT 15.5 s (MAE 2,384), against 402 s on the instance's 8 vCPUs and 123 s on the Ryzen 9 9950X3D. Files: `out/aws_gpu/`, `out/serving/profile_g6.2xlarge-L4-vllm-fp8.json`, `out/serving/coldstart_i-091d3fdefd905bbfd.tsv`.
+
 The comma-separated id list printed by `clone` is the `--instances` argument of `replay.py --backend ec2` (step g).
 
 ### (i) Figures
@@ -447,7 +460,8 @@ All numbers are from the paper (`paper/inferflow.pdf`); the source files are lis
 | Policy simulation (h = 3) | SLO attainment, reactive → hybrid | BurstGPT 97.68 → 98.16 %; Azure code 97.45 → 99.61 %; Azure conv 98.53 → 99.46 %; +1.6–4.8 % replica-hours; hybrid ≥ reactive on 248/248 one-hour windows | `out/local/policies_*.json` |
 | Serving Qwen3.5-9B | output tok/s at concurrency 1; capacity at SLO; cold start | laptop CPU 1.46 tok/s (cannot meet SLO); R9700 llama.cpp Q4_K_M 78.9 tok/s, 62,040 tok/min, 0.8 s; R9700 vLLM BF16 38.1 tok/s, 193,784 tok/min, 69 s (79 s with dropped page cache) | `out/serving/profile_*.json`, `out/serving/coldstart_*.tsv` |
 | Closed-loop replay (Qwen3.5-9B, 2× R9700, vLLM) | TTFT p95, SLO attainment, replica-minutes | 3,927 requests, 60 min Azure-code replay: fixed 1 GPU 99.54% within SLO (p95 1.32 s, 60 replica-min); reactive 100% (p95 0.77 s, 101 rmin, 11 decision changes); LSTM q0.9 99.97% (p95 0.78 s, 98 rmin, 2nd GPU at min 22); hybrid 100% (p95 0.78 s, 101 rmin, 3 changes); real cold start 69–70 s | `out/serving/replay_*.json` |
-| LSTM training, CPU vs GPU (Ryzen 9 9950X3D vs 1× R9700, ROCm) | train time, test MAE/RMSE at h = 3 | BurstGPT: GPU 71.3 s vs CPU 123.2 s (1.7×), MAE 2,382 vs 2,387; Azure code: 5.1 s vs 5.9 s (1.16×), MAE 464k vs 473k; 16 threads no faster than 8; MIOpen LSTM kernels did not train (Azure MAE 3.7M), so `--no-cudnn` is needed on RDNA4 | `out/lstm_hw/lstm_hw.csv` |
+| Serving on AWS GPU (g6.2xlarge, L4, vLLM FP8, spot) | capacity at SLO, cost per 1M tokens, cold start | 80,344 tok/min (41% of R9700 vLLM); 0.12 USD/M tokens spot, 0.25 on-demand; process restart 53–66 s, VM start 147 s, next VM start failed (no spot capacity) | `out/aws_gpu/`, `out/serving/profile_g6.2xlarge-L4-vllm-fp8.json` |
+| LSTM training, CPU vs GPU (Ryzen 9 9950X3D vs 1× R9700, ROCm) | train time, test MAE/RMSE at h = 3 | BurstGPT: GPU 71.3 s vs CPU 123.2 s (1.7×), MAE 2,382 vs 2,387; Azure code: 5.1 s vs 5.9 s (1.16×), MAE 464k vs 473k; 16 threads no faster than 8; MIOpen LSTM kernels did not train (Azure MAE 3.7M), so `--no-cudnn` is needed on RDNA4; AWS L4 with cuDNN: BurstGPT 15.5 s (8× the Ryzen), MAE 2,384 | `out/lstm_hw/lstm_hw.csv`, `out/aws_gpu/lstm*/` |
 
 
 ---

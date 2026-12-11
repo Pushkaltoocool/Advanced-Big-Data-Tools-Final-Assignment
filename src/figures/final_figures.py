@@ -317,7 +317,7 @@ def fig_serving_hw(root):
         if frame.empty:
             raise ValueError(f"empty serving levels: {path}")
         nice = {"laptop-cpu-llamacpp-q4km": "Laptop CPU, llama.cpp Q4", "laptop-igpu-vulkan-q4km": "Laptop iGPU, llama.cpp Q4",
-                "r9700-llamacpp-q4km": "R9700, llama.cpp Q4", "r9700-vllm-bf16": "R9700, vLLM BF16"}
+                "r9700-llamacpp-q4km": "R9700, llama.cpp Q4", "r9700-vllm-bf16": "R9700, vLLM BF16", "g6.2xlarge-L4-vllm-fp8": "AWS L4 (g6.2xlarge), vLLM FP8"}
         profiles.append((nice.get(data["label"], data["label"]), frame))
     # Reserve space for all profiles, including files added after this script.
     legend_height = .19 * sum(max(1, len(fill(label, 34).splitlines())) for label, _ in profiles) + .15
