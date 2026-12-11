@@ -159,7 +159,17 @@ class Ec2Replica(HttpReplica):
     async def start(self, session):
         self.state, self.t_start = "starting", time.time(); self.log("start")
         loop = asyncio.get_running_loop()
-        await loop.run_in_executor(None, lambda: self.ec2.start_instances(InstanceIds=[self.iid]))
+        from botocore.exceptions import ClientError
+        while True:   # a just-stopped (spot) instance or a capacity shortage refuses the start: retry, it counts as cold start
+            try:
+                await loop.run_in_executor(None, lambda: self.ec2.start_instances(InstanceIds=[self.iid]))
+                break
+            except ClientError as e:
+                code = e.response["Error"]["Code"]
+                if code not in ("IncorrectSpotRequestState", "IncorrectInstanceState", "InsufficientInstanceCapacity"):
+                    raise
+                self.log("start_retry", code=code, since_start=time.time() - self.t_start)
+                await asyncio.sleep(15)
         while True:   # wait for "running" + public IP
             d = await loop.run_in_executor(None, lambda: self.ec2.describe_instances(InstanceIds=[self.iid]))
             inst = d["Reservations"][0]["Instances"][0]

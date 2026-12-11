@@ -9,7 +9,9 @@ Cost = (p core + 1 primary) m5.xlarge x T_p x (EC2 on-demand + EMR fee), Seoul p
 Dec 2026): 0.236 + 0.048 USD/h. Spot core workers cost ~0.04-0.06 USD/h in Dec 2026, so spot runs were cheaper;
 the on-demand figure keeps cluster sizes comparable.
 
-Repeated per-minute runs (out/emr/w{1,2,4}/report_w*_r{1,2,3}) are reported as mean and std.
+Repeated per-minute runs (out/emr/w{1,2,4}/report_w*_r{1,2,3}) are reported as mean and std. For the scale-out
+tasks T_s, speedup and the resource metrics are from the first run; repeats (out/emr/final/{task}_w<p>_r<k>)
+add T_mean_s and T_std_s.
 Writes out/emr/perf_table.csv and out/emr/perf_table.md.
 """
 import csv
@@ -40,20 +42,25 @@ def main():
     rows = []
     # scale-out tasks over all 54.7M requests
     for task in ("req", "sec"):
-        reps = {}
+        reps, allT = {}, {}
+        # first run per worker count in out/emr/final/{task}_w<p>/, repeats in {task}_w<p>_r<k>/
         for d in sorted(glob.glob(os.path.join(ROOT, f"out/emr/final/{task}_w*/report_*"))):
             r = report(d)
-            reps[r["workers"]] = (r, os.path.basename(d).split("_")[1:4])
+            allT.setdefault(r["workers"], []).append(r["timings"]["total_s"])
+            if "_r" not in os.path.basename(os.path.dirname(d)):
+                reps[r["workers"]] = (r, os.path.basename(d).split("_")[1:4])
         t1 = reps[1][0]["timings"]["total_s"]
         for p in sorted(reps):
             r, _ = reps[p]
             T = r["timings"]["total_s"]
+            Ts = allT[p]
             n = r["raw_rows_total"]
             tag = r["tag"]
             m = sm.get(tag, {})
             run = float(m["executor_run_s"]) if m.get("executor_run_s") else None
-            row = {"task": {"req": "per-request", "sec": "per-second"}[task], "workers": p, "repeats": 1,
-                   "T_s": round(T, 1), "T_std_s": "", "throughput_rows_per_s": round(n / T),
+            row = {"task": {"req": "per-request", "sec": "per-second"}[task], "workers": p, "repeats": len(Ts),
+                   "T_s": round(T, 1), "T_mean_s": round(st.mean(Ts), 1),
+                   "T_std_s": round(st.stdev(Ts), 1) if len(Ts) > 1 else "", "throughput_rows_per_s": round(n / T),
                    "etl_rows_per_s": round(r["timings"]["etl_rows_per_s"]),
                    "speedup": round(t1 / T, 2), "efficiency": round(t1 / T / p, 2),
                    "cost_usd": round((p + 1) * T / 3600 * (EC2 + EMR), 3)}
@@ -92,7 +99,7 @@ def main():
         w = csv.DictWriter(fh, fieldnames=keys)
         w.writeheader()
         w.writerows(rows)
-    cols = ["task", "workers", "repeats", "T_s", "T_std_s", "throughput_rows_per_s", "speedup", "efficiency",
+    cols = ["task", "workers", "repeats", "T_s", "T_mean_s", "T_std_s", "throughput_rows_per_s", "speedup", "efficiency",
             "cost_usd", "executor_work_ks", "gc_pct", "shuffle_write_gb", "spill_disk_gb", "peak_executor_heap_gb",
             "core_cpu_util_avg_pct"]
     md = ["| " + " | ".join(cols) + " |", "|" + "---|" * len(cols)]

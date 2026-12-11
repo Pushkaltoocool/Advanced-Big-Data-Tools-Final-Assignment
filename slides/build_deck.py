@@ -575,17 +575,16 @@ meets; the forecast can only add capacity early.
 
     # 10 ── Simulation results --------------------------------------------------------
     s = d.slide(
-        "The hybrid policy beats reactive scaling on all three traces for 1.6–4.8% more replica-hours",
+        "The hybrid beats reactive on all three traces; the quantile q sets the price of the SLO",
         """
-Each panel plots SLO attainment against cost relative to reactive scaling, for Azure code, Azure
-conversation and BurstGPT. The hybrid improves on reactive on every trace: plus 0.47 points on BurstGPT,
-2.16 on Azure code and 0.93 on Azure conversation, for 4.8, 1.6 and 2.6 percent more replica-hours. It also
-cuts p99 queueing delay, from 92.3 to 67.7 seconds on BurstGPT and from 3.4 seconds to zero on Azure code.
-The other policies are inconsistent: the mean forecast is best on Azure conversation but worst on BurstGPT,
-and q0.9 alone falls below reactive on Azure conversation. Only the hybrid is never below reactive, as the
-monotonicity argument guarantees.
+Each panel plots SLO attainment against cost relative to reactive scaling, the black diamond. The hybrid at
+q 0.9 improves on reactive on every trace: plus 0.47 points on BurstGPT, 2.16 on Azure code and 0.93 on Azure
+conversation, for a few percent more replica-hours. We also swept the quantile from 0.5 to 0.99. Each trace
+gives a monotone frontier: the higher the quantile, the higher the SLO and the cost, so q is the knob that
+prices the SLO. Picking q on the first half of the test data chose 0.5 on two traces, and that failed on the
+second half: under drift, a fixed high quantile with the reactive floor is the safer choice.
 """)
-    image(s, "policies", LM, TOP - 0.05, CW, 3.55)
+    image(s, "quantile_sweep", LM, TOP - 0.05, CW, 3.55)
     cards = [("+0.47 pp", "BurstGPT: 98.16 vs 97.68%, +4.8% replica-h"),
              ("+2.16 pp", "Azure code: 99.61 vs 97.45%, +1.6% replica-h"),
              ("+0.93 pp", "Azure conv.: 99.46 vs 98.53%, +2.6% replica-h")]
@@ -593,7 +592,7 @@ monotonicity argument guarantees.
     for i, (b, sm) in enumerate(cards):
         stat(s, LM + i * (cwid + 0.3), TOP + 3.55, cwid, 1.3, b, sm, bigsize=28, smallsize=13)
     text(s, LM, TOP + 4.9, CW, 0.45, [dict(
-        t="Hybrid also cuts p99 queueing delay: 92.3 → 67.7 s (BurstGPT), 3.4 → 0 s (Azure code).",
+        t="Higher q: higher SLO and cost. Tuning q on drifting data failed; keep a fixed high q.",
         size=14, color=MUTED, italic=True)], align=PP_ALIGN.CENTER)
 
     # 11 ── Robustness: 248 windows + horizon ------------------------------------------
@@ -694,16 +693,11 @@ CPU. On a cluster with one rank per node, compute would not be shared.
     s = d.slide(
         "Three platforms: AWS (EMR + L4 GPU), a local R9700 server, a laptop that cannot meet the SLO",
         """
-We used three platforms. The Spark pipeline ran on AWS EMR: m5.xlarge nodes, two executors of two cores and
-4.5 gigabytes per worker, Spark 3.5.6 on EMR 7.12 in Seoul. The same script ran locally on the laptop, an
-Intel i7-1185G7 with Iris Xe graphics, where we also trained the LSTMs. For serving we used a workstation
-with two AMD Radeon AI PRO R9700 GPUs, 32 gigabytes each, and a Ryzen 9 9950X3D. The chart shows why:
-serving Qwen3.5-9B on the laptop gives under two output tokens per second at any concurrency, with first
-tokens after 14 to 24 seconds, so its capacity at our SLO is zero. And prediction quality does not depend
-on where training runs: DDP kept MAE at 455 to 453 thousand, and the R9700 trains the BurstGPT LSTM
-1.7 times faster than the Ryzen CPU with the same MAE, but only after we switched off AMD's MIOpen LSTM
-kernels, with which the model did not learn at all. On an AWS L4, NVIDIA's cuDNN kernels work and train it
-eight times faster than the CPU, same accuracy.
+We used three platforms. The Spark pipeline ran on AWS EMR in Seoul, on m5.xlarge workers with Spark 3.5.6.
+The same script ran on the laptop, where we also trained the LSTMs. For serving we used AWS L4 GPUs and a
+local server with two AMD R9700s. The laptop cannot serve a 9B model within our SLO at all: under two output
+tokens per second. Where training runs does not change quality: DDP kept MAE at 453 to 455 thousand, and the
+L4 trains the BurstGPT LSTM eight times faster than a desktop CPU with the same accuracy.
 """)
     plats = [
         ("AWS (Seoul)", ["EMR 7.12 · Spark 3.5.6: 1–6 m5.xlarge workers",
@@ -728,14 +722,12 @@ eight times faster than the CPU, same accuracy.
     s = d.slide(
         "Real GPU serving, local vs AWS: the R9700 has 2.4× an AWS L4's capacity; cold starts are 1–2.5 min",
         """
-These are measured serving profiles for Qwen3.5-9B, 512 input and 128 output tokens on the GPUs. Capacity is
-the highest token rate that still meets the SLO: p95 time to first token of at most 2 seconds and p95 time per
-output token of at most 0.1 seconds. The laptop cannot meet it at all. On one R9700, vLLM in BF16 reaches
-193,784 tokens per minute, three times llama.cpp, but needs about 69 seconds to cold-start. On AWS we ran the
-same benchmark on a g6.2xlarge spot instance with an NVIDIA L4: 80,344 tokens per minute in FP8, 41 percent of
-the R9700, which is 12 cents per million tokens at the spot price. Restarting vLLM there takes about a minute,
-but starting a stopped VM took 147 seconds, and the next start failed: no spot capacity. In the cloud, cold
-starts are longer and not even guaranteed, which is exactly where forecasting pays off.
+These are measured serving profiles for Qwen3.5-9B. Capacity is the highest token rate that still meets the
+SLO: p95 time to first token at most 2 seconds and p95 time per output token at most 0.1 seconds. On one
+R9700, vLLM reaches 194 thousand tokens per minute but needs 69 seconds to cold-start. An AWS L4 reaches 80
+thousand in FP8, 41 percent of the R9700, or 12 cents per million tokens at the spot price. Starting a stopped
+VM took 147 seconds, and one start failed for lack of spot capacity: in the cloud, cold starts are longer and
+not guaranteed.
 """, subtitle="Qwen3.5-9B · laptop 256/64, GPUs 512/128 in/out tokens · SLO: p95 TTFT ≤ 2 s, p95 TPOT ≤ 0.1 s")
     table(s, LM, TOP + 0.3, CW, [
         ["Hardware", "Engine", "Out tok/s", "p95 TTFT (s)", "Cap. at SLO (tok/min)",
@@ -753,37 +745,55 @@ starts are longer and not even guaranteed, which is exactly where forecasting pa
     stat(s, LM + 8.3, TOP + 3.15, 3.8, 2.1, "147 s", "AWS VM cold start; next start failed (no spot capacity)",
          color=WARN, bigsize=36)
 
-    # 16 ── Closed-loop replay ------------------------------------------------------------------
+    # 16 ── Capacity model (prefill / decode) -------------------------------------------------
     s = d.slide(
-        "On real GPUs every scaling policy meets the SLO; the online LSTM is cheapest, the hybrid steadiest",
+        "Capacity is not one number: prompt and output tokens cost differently on a GPU",
         """
-Simulation assumes a capacity and a cold start, so we tested the policies against real ones. Each replica is
-a vLLM server pinned to one R9700, and every cold start is real: 69 to 70 seconds. We replay the shaded
-Azure code hour in real time, 3,927 requests, scaled so the peak needs 1.4 replicas. Even one fixed GPU
-almost copes: 99.5 percent of requests within the SLO, but p95 latency rises from 0.77 to 1.32 seconds.
-All three scaling policies kept every request, or all but one, within the SLO, so with two GPUs we cannot
-reproduce the SLO differences of the 12-replica simulation. What the replay confirms is the mechanism: the
-q0.9 LSTM runs online, asks for the second GPU three minutes after reactive and is cheapest; the hybrid
-never goes below reactive and is the most stable, three decision changes against eleven.
-""", subtitle="2 × R9700 · vLLM BF16 · Qwen3.5-9B · 60-min Azure code window · 3,927 requests · cold start 69–70 s")
-    table(s, LM, TOP + 0.3, CW, [
-        ["Policy", "p95 TTFT (s)", "max TTFT (s)", "≤ 2 s (%)", "Replica-min", "Asks for 2nd GPU", "Changes"],
-        ["Fixed, 1 GPU (no scaling)", "1.32", "2.4", "99.54", "60", "–", "–"],
-        ["Reactive", "0.77", "1.7", "100.00", "101", "minute 19", "11"],
-        ["LSTM q0.9 (online)", "0.78", "2.1", "99.97", "98", "minute 22", "3"],
-        ["Hybrid", "0.78", "1.6", "100.00", "101", "minute 19", "3"],
-    ], [2.6, 1.3, 1.3, 1.6, 1.3, 1.6, 1.5], size=14, row_h=0.5, hl_rows=(4,))
-    box(s, LM, TOP + 3.0, 5.9, 2.25, "What the replay confirms", [
-        "Cold starts are real: 69–70 s per vLLM replica (≈ one trace minute)",
-        "The LSTM forecasts online inside the controller; same ordering as simulation (q0.9: cheaper, later)",
-        "Hybrid = never below reactive, and 3 vs 11 decision changes",
-    ], hsize=18, bsize=14)
-    box(s, LM + 6.2, TOP + 3.0, 5.9, 2.25, "What it cannot show", [
-        "With 2 GPUs there is one scale-up step: every policy meets the SLO at this load",
-        "SLO gains (+0.5 to +2.2 pp) come from the 12-replica simulation over the full test sets",
-    ], fill=WARN_LT, hcolor=WARN, hsize=18, bsize=14)
+Our simulator, like token-aware autoscalers, treats a replica's capacity as one number of tokens per
+minute. On a GPU, prompt tokens are processed in parallel, output tokens one step at a time. So we measured an
+L4's capacity at the SLO on a grid of prompt and output lengths. It ranges from 24 thousand to 199 thousand
+tokens per minute. A model with per-prompt-token, per-output-token and an interaction cost fits it with a
+median error of 5 percent; without the interaction term the error is 34 percent. With one capacity measured
+at 512 in and 128 out, Azure code would get twice the replicas it needs, and BurstGPT 20 percent too few.
+""", subtitle="AWS L4 · vLLM FP8 · Qwen3.5-9B · capacity at the SLO for 4 prompt × 3 output lengths")
+    image(s, "capacity_model", LM, TOP + 0.05, 6.6, 4.5)
+    text(s, LM, TOP + 4.6, 6.6, 0.6, [dict(t="t = c0 + a·in + b·out + d·in·out  (replica-seconds per request at the SLO)",
+                                           size=13, italic=True, color=MUTED)], align=PP_ALIGN.CENTER)
+    stat(s, LM + 6.9, TOP + 0.1, 5.2, 1.6, "5%", "median error of the fit (34% without the in·out term)")
+    stat(s, LM + 6.9, TOP + 1.85, 5.2, 1.6, "2.06×", "over-provisioning of Azure code (2,549 in / 22 out) by one 512/128 capacity",
+         color=WARN, fill=WARN_LT)
+    stat(s, LM + 6.9, TOP + 3.6, 5.2, 1.6, "−20%", "too few replicas for BurstGPT under the same rule; check off-grid: 151k measured vs 167k",
+         color=WARN, fill=WARN_LT)
 
-    # 17 ── Live demo ------------------------------------------------------------------------------
+    # 17 ── Cloud replay on AWS L4 ---------------------------------------------------------------
+    s = d.slide(
+        "On real AWS GPUs the hybrid cut late requests from 27 to 1 for 2.6% more cost",
+        """
+Simulation assumes a capacity and a cold start, so we replayed an hour of Azure code in real time against
+real VMs: three g6.2xlarge instances with NVIDIA L4 GPUs, one on-demand and two spot, using the capacity
+measured at this trace's request shape. Each new replica is a VM start: 131 to 136 seconds. At minute zero
+the hybrid's forecast asked for a second VM and it served from minute two. Reactive scaling asked at minute
+three, and until its VM was ready the 95th-percentile time to first token reached 3.1 seconds. Over the
+hour, 27 requests were late under reactive scaling and one under the hybrid, for 2.6 percent more cost. On
+our local R9700s with 70-second cold starts every policy met the SLO. And restarting a just-stopped VM took
+up to eight minutes, so scale-in should prefer replicas that come back fast.
+""", subtitle="3 × g6.2xlarge (NVIDIA L4) · vLLM FP8 · Qwen3.5-9B · 60-min Azure code window · 4,536 requests")
+    image(s, "replay_aws_l4", LM, TOP + 0.0, 7.6, 3.95)
+    table(s, LM + 7.8, TOP + 0.1, 4.3, [
+        ["", "Reactive", "Hybrid"],
+        ["Late (> 2 s)", "27", "1"],
+        ["≤ 2 s (%)", "99.40", "99.98"],
+        ["p95 / max TTFT (s)", "1.34 / 3.9", "1.22 / 2.0"],
+        ["2nd VM asked", "min 3", "min 0"],
+        ["Replica-min", "131", "134"],
+        ["Billed (USD)", "1.91", "1.96"],
+    ], [1.9, 1.2, 1.2], size=13, row_h=0.44, hl_rows=(1,))
+    box(s, LM, TOP + 4.05, 12.1, 1.2, "Cloud cold starts", [
+        "VM start 131–136 s · restart of a VM stopped minutes earlier: 480 s (spot request still marked for stop) or > 9 min "
+        "· local R9700 (69–70 s, 2 GPUs): every policy met the SLO",
+    ], fill=WARN_LT, hcolor=WARN, hsize=16, bsize=13)
+
+    # 18 ── Live demo ------------------------------------------------------------------------------
     s = d.slide(
         "Live demo: on real GPUs the hybrid holds its decision while reactive scaling flaps",
         """
@@ -797,7 +807,7 @@ forecast keeps it up through noisy minutes. Now let me show it live, with simula
 """, subtitle="Recorded runs on 2 × R9700 (vLLM, Qwen3.5-9B) · python src/serving/dashboard.py → http://127.0.0.1:8050")
     image(s, "evidence/dashboard_reactive_vs_hybrid", LM, TOP + 0.05, CW, 5.25)
 
-    # 18 ── Key insight -----------------------------------------------------------------------------
+    # 19 ── Key insight -----------------------------------------------------------------------------
     s = d.slide(
         "Accuracy ≠ autoscaling quality: mean forecasts under-predict spikes; quantile + hybrid fixes it",
         """
@@ -825,30 +835,28 @@ Evaluate forecasts by the decision they drive, not only by MAE.
         t="Judge a forecast by the scaling decision it drives, not only by its MAE.", size=22, bold=True,
         color=WHITE)], align=PP_ALIGN.CENTER, anchor=MSO_ANCHOR.MIDDLE)
 
-    # 19 ── Limitations ----------------------------------------------------------------------------
+    # 20 ── Limitations ----------------------------------------------------------------------------
     s = d.slide(
-        "Limitations: the statistics come from simulation; the GPU replay validates the mechanism",
+        "Limitations: the statistics come from simulation; the replays are one hour per policy",
         """
-We want to be clear about what our results show. The real-GPU replay covers one one-hour window and at most
-two replicas, so it validates the mechanism; the statistics come from simulation. The simulator is a fluid
-queue with a fixed per-replica capacity and a cold start equal to the forecast horizon; it ignores that
-prefill and decode tokens cost differently, and ignores request-level batching. The Azure traces cover one
-week each, so their test sets are only 1,296 minutes, and BurstGPT's test window carries much less load than
-training. Finally, the EMR numbers are one run per configuration, and the explanation of the superlinear
-speedup is backed by Spark history metrics but was not isolated by a controlled experiment.
+What our results do and do not show. The replays cover one hour per policy on each platform, so the
+statistics still come from simulation. The simulator uses a fixed capacity per replica; our capacity model
+shows that is an approximation, but it is not yet inside the simulator. The Azure test sets are only 1,296
+minutes, and BurstGPT's test window carries much less load than training. And the superlinear EMR speedup is
+explained by Spark history metrics, not isolated by a controlled experiment.
 """)
     lims = [
-        ("Replay scope", "One 1-hour window, ≤ 2 replicas → validates mechanism, not statistics"),
-        ("Simulator", "Fluid queue, fixed tokens/min capacity, cold start = horizon; prefill = decode cost; no batching effects"),
+        ("Replay scope", "One hour per policy: 2 × R9700 and 3 × AWS L4 → mechanism and one cloud result, not statistics"),
+        ("Simulator", "Fluid queue, fixed tokens/min capacity, cold start = horizon; capacity model not yet inside"),
         ("Data", "Azure: 1 week each → 1,296 test minutes; BurstGPT test window = regime shift (3.0k vs 14.9k tok/min)"),
-        ("EMR", "One run per configuration (spot/on-demand); superlinear cause measured (GC, spill, CPU time), not isolated by ablation"),
+        ("EMR", "Repeats only at 3 and 6 workers (spot/on-demand); superlinear cause measured (GC, spill, CPU time), not isolated"),
     ]
     for i, (h, b) in enumerate(lims):
         cx = LM + (i % 2) * 6.15
         cy = TOP + 0.2 + (i // 2) * 2.6
         box(s, cx, cy, 5.95, 2.4, h, b, hsize=20, bsize=17)
 
-    # 20 ── Conclusion --------------------------------------------------------------------------------
+    # 21 ── Conclusion --------------------------------------------------------------------------------
     s = d.slide(
         "Conclusion: Spark + PyTorch forecast token load at scale, and the quantile hybrid makes it safe to act on",
         """
@@ -856,24 +864,24 @@ To conclude. InferFlow forecasts LLM token load from 54.7 million public request
 uses the forecasts to autoscale GPU replicas. Spark DataFrames carry the ETL, feature engineering and MLlib
 training, and scale 3.1 to 18.9 times end to end; TorchDistributor connects them to PyTorch DDP without loss
 of accuracy. Our main finding: accuracy and autoscaling quality diverge, and a 0.9-quantile LSTM combined with
-the reactive rule is never below reactive scaling and improved SLO attainment by 0.47 to 2.16 points. Real
-GPUs confirm minute-scale cold starts. Future work: a longer replay with more replicas, a capacity model
-separating prefill and decode, and choosing the quantile from the SLO target.
+the reactive rule is never below reactive scaling and improved SLO attainment by 0.47 to 2.16 points; the
+quantile sets the price of the SLO. On real AWS GPUs the hybrid cut late requests from 27 to 1 for 2.6 percent
+more cost. Next: put the prefill/decode capacity model inside the autoscaler, and replay longer.
 """)
     bullets(s, LM, TOP + 0.2, 7.3, 4.0, [
         "Spark DataFrames: ETL, features, MLlib on 54.7M requests; 3.1×–18.9× on EMR",
         "TorchDistributor → PyTorch DDP: 1.62× at 4 procs, MAE unchanged",
         "Mean forecasts under-predict spikes; quantile + hybrid: +0.47 to +2.16 pp SLO",
-        "Real GPUs: vLLM cold start ~69 s → forecasting is necessary",
+        "AWS L4 replay: late requests 27 → 1 (+2.6% cost); VM cold start 131–136 s",
     ], size=19, gap=14)
     box(s, LM + 7.7, TOP + 0.2, 4.4, 4.0, "Future work", [
-        "Longer real-GPU replay with more replicas",
-        "Capacity model separating prefill and decode tokens",
-        "Choose the quantile from the SLO target",
+        "Use the prefill/decode capacity model in the autoscaler",
+        "Scale in replicas that can return fast",
+        "Longer cloud replays, larger fleets",
     ], fill=ACCENT_LT, hsize=20, bsize=16)
     text(s, LM, TOP + 4.5, CW, 0.6, [dict(t=REPO, size=16, color=ACCENT, bold=True)], align=PP_ALIGN.CENTER)
 
-    # 21 ── Contributions + Q&A -------------------------------------------------------------------------
+    # 22 ── Contributions + Q&A -------------------------------------------------------------------------
     s = d.slide(
         "Individual contributions — and thank you",
         """

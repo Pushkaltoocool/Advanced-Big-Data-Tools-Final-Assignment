@@ -37,6 +37,10 @@ Restart=on-failure
 [Install]
 WantedBy=multi-user.target
 EOF
+# hard runtime cap on EVERY boot (also after stop/start): shut down after RUN_CAP_MIN minutes
+# (on-demand instances launched by gpu.sh terminate on shutdown; persistent spot ones stop)
+echo "@reboot root /sbin/shutdown -h +${RUN_CAP_MIN:-300}" > /etc/cron.d/inferflow-runcap
+/sbin/shutdown -h +${RUN_CAP_MIN:-300}
 systemctl daemon-reload
 systemctl enable vllm.service
 systemctl start vllm.service

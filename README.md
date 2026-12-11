@@ -31,6 +31,10 @@ All commands are run from the repository root. Shell snippets use `bash` syntax 
 │   ├── lstm_distributed.py       Spark builds LSTM sequences, TorchDistributor runs PyTorch DDP (mp.spawn on Windows)
 │   ├── simulate_autoscaling.py   BurstGPT simulator: static / reactive / predictive (MLlib + LSTM) / oracle
 │   ├── simulate_policies.py      Any trace: reactive / LSTM mean / LSTM q90 / hybrid max(reactive, q90) / oracle
+│   ├── experiments/
+│   │   ├── quantile_sweep.py     Quantile sweep q = 0.5–0.99: SLO/cost frontier, coverage, leakage-free choice of q
+│   │   ├── capacity_model.py     Prefill/decode capacity model fitted on a measured (input, output) grid; figure
+│   │   └── replay_timeline.py    Per-minute load, ready capacity and p95 TTFT of two replays (figure)
 │   ├── serving/
 │   │   ├── loadgen.py            Concurrency sweep against an OpenAI-compatible server; capacity at SLO
 │   │   ├── replay.py             Closed-loop trace replay with an autoscaling policy (backends: fake, url, ec2, proc)
@@ -50,7 +54,9 @@ All commands are run from the repository root. Shell snippets use `bash` syntax 
 │   ├── run_lstm_ddp.sh           Distributed LSTM (TorchDistributor) on a self-terminating EMR cluster
 │   └── gpu/
 │       ├── gpu.sh                EC2 GPU replicas: launch, wait, bake AMI, clone, cold-start timing, list/stop/terminate
-│       └── setup_replica.sh      EC2 user-data: vLLM + Qwen3.5-9B (FP8) + llama.cpp CUDA build + Q4_K_M GGUF
+│       ├── setup_replica.sh      EC2 user-data: vLLM + Qwen3.5-9B (FP8) + llama.cpp CUDA build + Q4_K_M GGUF
+│       ├── bench.sh              On an instance: capacity profile, process cold starts, LSTM GPU vs CPU
+│       └── gap_bench.sh          On an instance: quantile-sweep LSTM training and the capacity grid
 ├── out/                          Committed results (the directory is git-ignored; new outputs are not tracked)
 │   ├── emr/w1, w2, w4/           Per-minute scaling reports (3 repeats per worker count)
 │   ├── emr/acc/                  Accuracy run on 4 workers (all model variants) + simulation.json
@@ -416,7 +422,7 @@ bash aws/gpu/gpu.sh stopall                     # stop all tagged instances
 bash aws/gpu/gpu.sh terminateall                # terminate all tagged instances (AMI/snapshots are kept; deregister separately)
 ```
 
-**Measured run (11 Dec 2026).** The account's on-demand G quota is still 0, but 16 vCPUs of G spot were approved, so the benchmark ran on one persistent-spot `g6.2xlarge` (NVIDIA L4 24 GB, 8 vCPU EPYC 7R13, vLLM 0.35, Qwen3.5-9B FP8), about one hour, roughly 0.60 USD:
+**Measured run (11 Dec 2026).** The account's on-demand G quota was still 0 at the time (8 vCPUs were approved later), but 16 vCPUs of G spot were approved, so the benchmark ran on one persistent-spot `g6.2xlarge` (NVIDIA L4 24 GB, 8 vCPU EPYC 7R13, vLLM 0.35, Qwen3.5-9B FP8), about one hour, roughly 0.60 USD:
 
 ```bash
 export MSYS_NO_PATHCONV=1                                  # Git Bash on Windows: keep /dev/sda1 as is
@@ -427,9 +433,49 @@ bash aws/gpu/gpu.sh coldstart <iid> 2                      # whole-VM stop/start
 bash aws/gpu/gpu.sh terminateall                           # and cancel the spot request
 ```
 
-Results: capacity at the SLO 80,344 tok/min (C = 16; R9700 vLLM BF16: 193,784), 23.9 out tok/s and p95 TTFT 0.13 s at C = 1; vLLM process restart 53–66 s; whole VM 147 s from start to healthy (17.6 s to `running`, 52.7 s loading weights from a lazily restored EBS volume), and the second start failed with `InsufficientInstanceCapacity` (no spot capacity). At 0.58 USD/h spot (1.20 on-demand) that is 0.12 USD (0.25) per million tokens at the SLO. LSTM training on the L4 with cuDNN: Azure code 1.4 s, BurstGPT 15.5 s (MAE 2,384), against 402 s on the instance's 8 vCPUs and 123 s on the Ryzen 9 9950X3D. Files: `out/aws_gpu/`, `out/serving/profile_g6.2xlarge-L4-vllm-fp8.json`, `out/serving/coldstart_i-091d3fdefd905bbfd.tsv`.
+Results: capacity at the SLO 80,344 tok/min (C = 16; R9700 vLLM BF16: 193,784), 23.9 out tok/s and p95 TTFT 0.13 s at C = 1; vLLM process restart 53–66 s; whole VM 147 s from start to healthy (17.6 s to `running`, 52.7 s reading the weights from EBS into an empty page cache after the reboot), and the second start failed with `InsufficientInstanceCapacity` (no spot capacity). At 0.58 USD/h spot (1.20 on-demand) that is 0.12 USD (0.25) per million tokens at the SLO. LSTM training on the L4 with cuDNN: Azure code 1.4 s, BurstGPT 15.5 s (MAE 2,384), against 402 s on the instance's 8 vCPUs and 123 s on the Ryzen 9 9950X3D. Files: `out/aws_gpu/`, `out/serving/profile_g6.2xlarge-L4-vllm-fp8.json`, `out/serving/coldstart_i-091d3fdefd905bbfd.tsv`.
 
 The comma-separated id list printed by `clone` is the `--instances` argument of `replay.py --backend ec2` (step g).
+
+### (j) Research-gap experiments: choosing q, prefill/decode capacity, cloud replay
+
+Three follow-ups on the limitations listed in the paper, run on 11–12 Dec 2026 on AWS L4 instances (one on-demand `g6.2xlarge` plus two persistent-spot ones; each boots with a 5-hour self-shutdown, `RUN_CAP_MIN` in `setup_replica.sh`).
+
+**Quantile sweep and choosing q.** Trains the mean LSTM and quantile LSTMs for q = 0.5, 0.7, 0.8, 0.9, 0.95, 0.99 on the three traces, simulates predictive-q and hybrid policies for each, and checks a leakage-free way to pick q: the smallest q that meets an SLO target on the first half of the test set, evaluated on the second half.
+
+```bash
+sudo bash aws/gpu/gap_bench.sh sweep               # on the L4 (stops vLLM while training) -> out/quantile_sweep/
+python src/experiments/quantile_sweep.py           # -> out/quantile_sweep/quantile_sweep.csv, quantile_selection.csv,
+                                                   #    figures/quantile_sweep.png/.pdf
+```
+
+**Prefill/decode capacity model.** Measures the capacity at the SLO on a grid of prompt lengths {128, 512, 2048, 4096} × output lengths {16, 128, 512} and fits replica-seconds per request at the SLO as `t = c0 + a·in + b·out + d·in·out` (non-negative least squares on relative error), then compares the replicas it implies on each trace with the token-sum rule (one capacity measured at 512/128).
+
+```bash
+sudo bash aws/gpu/gap_bench.sh grid                # on the L4 -> out/aws_gpu/grid/profile_grid-in*-out*.json (~70 min)
+python src/experiments/capacity_model.py           # -> out/aws_gpu/capacity_model.json, figures/capacity_model.png/.pdf
+```
+
+Results:
+
+- Quantiles: from q = 0.9 up, forecast coverage is close to nominal (0.92–0.99) and each trace gives a monotone SLO/cost frontier. Azure code: q0.95 alone 99.61 % SLO at 0.8 % lower cost than reactive (97.45 %); q0.99 99.85 % for +5.3 %. BurstGPT flattens: q0.99 99.06 % for +47 % replica-hours. Picking q on the first half chose q0.9 on Azure code (99.85 % on the second half) but q0.5 on Azure conversation and BurstGPT (98.46 % and 95.42 % on the second half, against 98.92 % and 96.58 % for a fixed q0.9): under drift a fixed high quantile with the reactive floor is safer.
+- Capacity: without the `in·out` term the fit is off by a median 34 %; with it 5 % (log-space R² 0.995; a = 0.26 ms/prompt token, b = 0.72 ms/output token, d = 4.6 µs). One L4 serves 24k (4096/512) to 199k (4096/16) tokens/min at the SLO. The token-sum rule over-provisions Azure code (2,549 in / 22 out) 2.06×, fits Azure conversation (1.00×) and gives BurstGPT 20 % too few replicas. Check outside the grid: at 2,549/22 the model predicts 167k tokens/min and the L4 measured 151,224 (10 % error; concurrency 2).
+
+**Cloud closed-loop replay.** Three `g6.2xlarge` VMs (NVIDIA L4, vLLM FP8, Qwen3.5-9B): one on-demand (always the first replica) and two persistent-spot ones, all prepared with `gpu.sh` and left stopped. The window (Azure code test set, start `b = 28597661`, 60 minutes) was picked because its load ramps between one and three replicas; the capacity is the one measured at the window's request shape (2,549 in / 22 out). Each new replica is a real VM start (`--backend ec2`); a start refused because a just-stopped spot request is still `marked-for-stop` or capacity is short is retried every 15 s and counts as cold start.
+
+```bash
+python src/serving/loadgen.py --url http://<ip>:8000 --model qwen3.5-9b --label replay-shape-in2549-out22 \
+  --conc 1 2 4 8 --duration 45 --in-tok 2549 --out-tok 22 --out out/aws_gpu      # 151,224 tok/min at C = 2
+for P in reactive hybrid; do
+  python src/serving/replay.py --policy $P --dataset azure_code --start-b 28597661 --minutes 60 --cap 151224 \
+    --peak-replicas 2.0 --min-replicas 1 --max-replicas 3 --backend ec2 --region ap-northeast-2 --port 8000 \
+    --instances <on-demand-iid>,<spot-iid-1>,<spot-iid-2> --served-model qwen3.5-9b --tag aws_l4_$P --out out/aws_gpu/replay
+done   # reset between runs: first instance running, the others stopped and their spot requests settled
+python src/serving/replay_table.py --dir out/aws_gpu/replay --prefix aws_l4_
+python src/experiments/replay_timeline.py      # -> figures/replay_aws_l4.png/.pdf
+```
+
+- Cloud replay (4,536 requests each): reactive 99.40 % of requests ≤ 2 s (27 late, p95 1.34 s, max 3.9 s, 98.3 % of minutes within the SLO, 131 replica-min, 1.91 USD billed); hybrid 99.98 % (1 late, p95 1.22 s, max 2.0 s, 100 % of minutes, 134 replica-min, 1.96 USD). The hybrid asked for the second VM at minute 0 (serving at minute 2), reactive at minute 3 (serving at minute 5; p95 TTFT 3.1 s meanwhile). VM cold starts 131–136 s; restarting a VM stopped minutes earlier took 480 s (spot request still marked for stop) or did not finish within the remaining 9 minutes. 9 and 10 requests failed with `ServerDisconnectedError` (idle keep-alive connections closed by the server), excluded from the SLO share and the same in both runs.
 
 ### (i) Figures
 
@@ -461,6 +507,9 @@ All numbers are from the paper (`paper/inferflow.pdf`); the source files are lis
 | Serving Qwen3.5-9B | output tok/s at concurrency 1; capacity at SLO; cold start | laptop CPU 1.46 tok/s (cannot meet SLO); R9700 llama.cpp Q4_K_M 78.9 tok/s, 62,040 tok/min, 0.8 s; R9700 vLLM BF16 38.1 tok/s, 193,784 tok/min, 69 s (79 s with dropped page cache) | `out/serving/profile_*.json`, `out/serving/coldstart_*.tsv` |
 | Closed-loop replay (Qwen3.5-9B, 2× R9700, vLLM) | TTFT p95, SLO attainment, replica-minutes | 3,927 requests, 60 min Azure-code replay: fixed 1 GPU 99.54% within SLO (p95 1.32 s, 60 replica-min); reactive 100% (p95 0.77 s, 101 rmin, 11 decision changes); LSTM q0.9 99.97% (p95 0.78 s, 98 rmin, 2nd GPU at min 22); hybrid 100% (p95 0.78 s, 101 rmin, 3 changes); real cold start 69–70 s | `out/serving/replay_*.json` |
 | Serving on AWS GPU (g6.2xlarge, L4, vLLM FP8, spot) | capacity at SLO, cost per 1M tokens, cold start | 80,344 tok/min (41% of R9700 vLLM); 0.12 USD/M tokens spot, 0.25 on-demand; process restart 53–66 s, VM start 147 s, next VM start failed (no spot capacity) | `out/aws_gpu/`, `out/serving/profile_g6.2xlarge-L4-vllm-fp8.json` |
+| Quantile sweep (q = 0.5–0.99, L4-trained) | SLO / cost vs reactive; leakage-free choice of q | monotone frontier; Azure code q0.95 99.61 % at −0.8 % cost; BurstGPT q0.99 99.06 % at +47 %; q picked on first half fails under drift (q0.5 → 95.42 % vs fixed q0.9 96.58 % on BurstGPT) | `out/quantile_sweep/`, `figures/quantile_sweep.png` |
+| Prefill/decode capacity model (L4) | fit error; replicas vs token-sum rule | t = c0 + a·in + b·out + d·in·out, median error 5 % (34 % without in·out); capacity 24k–199k tok/min; token-sum rule over-provisions Azure code 2.06×, BurstGPT −20 %; off-grid check 167k predicted vs 151k measured | `out/aws_gpu/capacity_model.json`, `out/aws_gpu/grid/` |
+| Cloud replay (3× AWS L4 VMs, Azure code hour) | requests ≤ 2 s, late requests, cost | reactive 99.40 % (27 late, 1.91 USD) → hybrid 99.98 % (1 late, 1.96 USD); VM cold start 131–136 s, restart after a recent stop 480 s | `out/aws_gpu/replay/`, `figures/replay_aws_l4.png` |
 | LSTM training, CPU vs GPU (Ryzen 9 9950X3D vs 1× R9700, ROCm) | train time, test MAE/RMSE at h = 3 | BurstGPT: GPU 71.3 s vs CPU 123.2 s (1.7×), MAE 2,382 vs 2,387; Azure code: 5.1 s vs 5.9 s (1.16×), MAE 464k vs 473k; 16 threads no faster than 8; MIOpen LSTM kernels did not train (Azure MAE 3.7M), so `--no-cudnn` is needed on RDNA4; AWS L4 with cuDNN: BurstGPT 15.5 s (8× the Ryzen), MAE 2,384 | `out/lstm_hw/lstm_hw.csv`, `out/aws_gpu/lstm*/` |
 
 
