@@ -27,27 +27,33 @@ OUT = os.path.join(HERE, "InferFlow_final.pptx")
 REPO = "https://github.com/Pushkaltoocool/Advanced-Big-Data-Tools-Final-Assignment"
 
 # ---------------------------------------------------------------- style
-# Theme "InferFlow console": the slides look like the replay dashboard (src/serving/dashboard.py):
-# a dark app bar, white panels on a dot grid, and the dashboard's status colours
-# (green = serving capacity / ours, amber = forecast / reactive, red = late).
-INK = RGBColor(0x17, 0x20, 0x2A)      # dark text
-MUTED = RGBColor(0x64, 0x74, 0x8B)    # secondary text
-ACCENT = RGBColor(0x23, 0x8F, 0x6B)   # capacity green (text-safe shade of #3FB68B)
-ACCENT_LT = RGBColor(0xE3, 0xF5, 0xEE)
-WARN = RGBColor(0xD0, 0x7A, 0x12)     # amber (text-safe shade of #E8A33D)
-WARN_LT = RGBColor(0xFD, 0xF1, 0xDE)
-RED = RGBColor(0xE5, 0x53, 0x4B)
-BLUE = RGBColor(0x3B, 0x82, 0xF6)
-CARD = RGBColor(0xFF, 0xFF, 0xFF)     # panels
-ROW_ALT = RGBColor(0xF3, 0xF6, 0xF9)
-LINE = RGBColor(0xE0, 0xE6, 0xED)
+# Theme "Arrivals": InferFlow is an arrivals hall for LLM traffic. Token load lands every minute and
+# GPU replicas must be cleared before it does. The slides borrow airport wayfinding: yellow/black
+# pictogram signs (slides/art/make_art.py), split-flap tiles for the numbers that matter, panels cut
+# like air-traffic flight strips, a radar scope for the forecast. Type: Bahnschrift (DIN-style signage).
+# Status colours follow the dashboard: green = capacity / ours, amber = forecast / reactive, red = late.
+INK = RGBColor(0x11, 0x13, 0x15)      # sign black, body text
+MUTED = RGBColor(0x5F, 0x64, 0x6B)
+ACCENT = RGBColor(0x1F, 0x9D, 0x6B)   # cleared / capacity green
+ACCENT_LT = RGBColor(0xE1, 0xF2, 0xE9)
+WARN = RGBColor(0xB8, 0x74, 0x08)     # amber for text on light backgrounds
+WARN_LT = RGBColor(0xFF, 0xF0, 0xC7)
+YELLOW = RGBColor(0xFF, 0xC4, 0x25)   # wayfinding yellow
+RED = RGBColor(0xE0, 0x46, 0x2F)
+BLUE = RGBColor(0x2F, 0x6F, 0xDE)
+CARD = RGBColor(0xFF, 0xFF, 0xFF)     # flight strip
+ROW_ALT = RGBColor(0xF6, 0xF4, 0xEF)
+LINE = RGBColor(0xD6, 0xD2, 0xC8)
 WHITE = RGBColor(0xFF, 0xFF, 0xFF)
-NAVY = RGBColor(0x0F, 0x14, 0x19)     # dashboard background
-PANEL = RGBColor(0x1E, 0x26, 0x2F)    # dashboard panel
-DIM = RGBColor(0x8B, 0x98, 0xA5)      # dashboard muted text
-SOFT = RGBColor(0xE6, 0xED, 0xF3)     # dashboard text
+PAPER = RGBColor(0xF1, 0xEF, 0xE9)    # hall floor (light slides)
+BLACK = RGBColor(0x11, 0x13, 0x15)    # dark slides
+BOARD = RGBColor(0x1E, 0x21, 0x25)    # split-flap tile
+FLAP_GREEN = RGBColor(0x3D, 0xDC, 0x97)
+DIM = RGBColor(0x9A, 0xA0, 0xA6)
+SOFT = RGBColor(0xEC, 0xEA, 0xE4)
 PLACEHOLDER = RGBColor(0xC0, 0x1C, 0x28)
-FONT = "Segoe UI"
+FONT = "Bahnschrift"
+LABEL = "Bahnschrift Condensed"
 ART = os.path.join(HERE, "art", "png")
 
 SW, SH = 13.333, 7.5
@@ -60,11 +66,11 @@ FIT_WARNINGS = []
 
 # ---------------------------------------------------------------- text-fit check
 def _est_height(paras, w_in):
-    """Rough rendered height (in) of paragraphs in a box of width w_in (Segoe UI)."""
+    """Rough rendered height (in) of paragraphs in a box of width w_in (Bahnschrift)."""
     usable = max(w_in - 0.2, 0.1) * 72.0  # points, minus default insets
     h = 0.1
     for text, size in paras:
-        cpl = max(int(usable / (size * 0.53)), 1)   # avg Segoe UI glyph ~0.53 em
+        cpl = max(int(usable / (size * 0.53)), 1)   # avg Bahnschrift glyph < 0.53 em
         lines = 0
         for seg in text.split("\n"):
             lines += max(1, math.ceil(len(seg) / cpl))
@@ -114,7 +120,8 @@ def text(slide, x, y, w, h, paras, align=PP_ALIGN.LEFT, anchor=MSO_ANCHOR.TOP, t
             t_disp = t
         else:
             t_disp = t
-        _run(p, t_disp, size, pd.get("bold", False), pd.get("color", INK), pd.get("italic", False))
+        _run(p, t_disp, size, pd.get("bold", False), pd.get("color", INK), pd.get("italic", False),
+             pd.get("font", FONT))
         est.append(((" " * 4 if pd.get("bullet") else "") + t, size))
         if pd.get("space"):
             est.append(("", pd["space"] * 0.6))
@@ -145,20 +152,26 @@ def rect(slide, x, y, w, h, fill, line=None, shape=MSO_SHAPE.RECTANGLE):
 
 def box(slide, x, y, w, h, head, body, fill=CARD, hcolor=ACCENT, hsize=17, bsize=14,
         line=None, align=PP_ALIGN.LEFT):
-    rect(slide, x, y, w, h, fill, line or (LINE if fill == CARD else None), MSO_SHAPE.ROUNDED_RECTANGLE)
-    paras = [dict(t=head, size=hsize, bold=True, color=hcolor)]
+    """A flight strip: square panel, hairline rule, colour-coded bar on the left edge."""
+    rect(slide, x, y, w, h, fill, line or LINE)
+    rect(slide, x, y, 0.09, h, hcolor)
+    paras = [dict(t=head, size=hsize, bold=True, color=INK if hcolor in (ACCENT, WARN) else hcolor)]
     for i, b in enumerate(body if isinstance(body, list) else [body]):
         paras.append(dict(t=b, size=bsize, color=INK, space=4))
-    text(slide, x + 0.08, y + 0.08, w - 0.16, h - 0.16, paras, align=align, tag=f"box '{head[:25]}'")
+    text(slide, x + 0.14, y + 0.08, w - 0.2, h - 0.16, paras, align=align, tag=f"box '{head[:25]}'")
 
 
 def stat(slide, x, y, w, h, big, small, color=ACCENT, fill=None, bigsize=36, smallsize=14):
-    rect(slide, x, y, w, h, fill or (ACCENT_LT if color == ACCENT else WARN_LT), None,
-         MSO_SHAPE.ROUNDED_RECTANGLE)
-    text(slide, x + 0.1, y + 0.1, w - 0.2, h - 0.2,
-         [dict(t=big, size=bigsize, bold=True, color=color),
-          dict(t=small, size=smallsize, color=INK, space=2)],
+    """A split-flap tile: the number on a dark flap (split line through it), caption underneath."""
+    flap_col = {ACCENT: FLAP_GREEN, WARN: YELLOW, RED: RGBColor(0xFF, 0x7A, 0x5C)}.get(color, WHITE)
+    rect(slide, x, y, w, h, BOARD)
+    fh = min(h * 0.58, bigsize / 72 * 1.55 + 0.12)
+    rect(slide, x, y + 0.04 + fh / 2, w, 0.018, BLACK)          # the split, behind the number
+    text(slide, x + 0.05, y + 0.04, w - 0.1, fh, [dict(t=big, size=bigsize, bold=True, color=flap_col)],
          align=PP_ALIGN.CENTER, anchor=MSO_ANCHOR.MIDDLE, tag=f"stat '{big}'")
+    text(slide, x + 0.1, y + fh + 0.02, w - 0.2, h - fh - 0.06,
+         [dict(t=small, size=smallsize, color=SOFT)], align=PP_ALIGN.CENTER, anchor=MSO_ANCHOR.MIDDLE,
+         tag=f"stat caption '{big}'")
 
 
 def arrow(slide, x1, y1, x2, y2, color=MUTED):
@@ -200,7 +213,7 @@ def image(slide, name, x, y, w, h, align="center", frame=True):
 
 
 def art(slide, name, x, y, h=None, w=None):
-    """Place a mascot / mark / icon from slides/art/png (transparent PNG)."""
+    """Place a pictogram / sign / radar from slides/art/png (transparent PNG)."""
     path = os.path.join(ART, name + ".png")
     kw = {}
     if h is not None:
@@ -211,24 +224,26 @@ def art(slide, name, x, y, h=None, w=None):
 
 
 def background(slide, dark=False):
-    pic = slide.shapes.add_picture(os.path.join(ART, "bg_dark.png" if dark else "bg_light.png"),
-                                   0, 0, Inches(SW), Inches(SH))
-    tree = slide.shapes._spTree
-    tree.remove(pic._element)
-    tree.insert(2, pic._element)       # behind everything else
-    return pic
+    bg = slide.background.fill
+    bg.solid()
+    bg.fore_color.rgb = BLACK if dark else PAPER
 
 
-def pill(slide, x, y, label, fill, color=WHITE, size=11, w=None):
-    w = w or (0.32 + len(label) * size * 0.0085)
-    r = rect(slide, x, y, w, 0.3, fill, None, MSO_SHAPE.ROUNDED_RECTANGLE)
-    r.adjustments[0] = 0.5
-    text(slide, x, y - 0.015, w, 0.33, [dict(t=label, size=size, bold=True, color=color)],
-         align=PP_ALIGN.CENTER, anchor=MSO_ANCHOR.MIDDLE)
-    return w
+def flap(slide, x, y, w, h, label, color=YELLOW, size=18, align=PP_ALIGN.LEFT):
+    """One split-flap cell: dark tile, condensed caps, a hairline split across the middle."""
+    rect(slide, x, y, w, h, BOARD)
+    rect(slide, x, y + h / 2 - 0.008, w, 0.016, BLACK)          # the split, behind the characters
+    text(slide, x + 0.02, y, w - 0.04, h, [dict(t=label, size=size, bold=True, color=color, font=LABEL)],
+         align=align, anchor=MSO_ANCHOR.MIDDLE)
 
 
-def table(slide, x, y, w, rows, col_w, size=13, row_h=0.34, header_fill=PANEL,
+def label(slide, x, y, w, t, color=MUTED, size=12, align=PP_ALIGN.LEFT):
+    """Condensed all-caps wayfinding label."""
+    return text(slide, x, y - 0.03, w, 0.38, [dict(t=t.upper(), size=size, bold=True, color=color, font=LABEL)],
+                align=align, anchor=MSO_ANCHOR.MIDDLE)
+
+
+def table(slide, x, y, w, rows, col_w, size=13, row_h=0.34, header_fill=BLACK,
           bold_cells=(), hl_rows=(), align_first_left=True, hl_fill=ACCENT_LT):
     nr, nc = len(rows), len(rows[0])
     gt = slide.shapes.add_table(nr, nc, Inches(x), Inches(y), Inches(w), Inches(row_h * nr))
@@ -257,7 +272,7 @@ def table(slide, x, y, w, rows, col_w, size=13, row_h=0.34, header_fill=PANEL,
             p.alignment = PP_ALIGN.LEFT if (j == 0 and align_first_left) else PP_ALIGN.CENTER
             val = str(rows[i][j])
             is_bold = i == 0 or (i, j) in bold_cells
-            col = WHITE if i == 0 else (ACCENT if (i, j) in bold_cells else INK)
+            col = YELLOW if i == 0 else (ACCENT if (i, j) in bold_cells else INK)
             _run(p, val, size, bold=is_bold, color=col)
             cwi = w * col_w[j] / tot
             if _est_height([(val, size)], cwi + 0.08) > row_h + 0.05:
@@ -266,12 +281,12 @@ def table(slide, x, y, w, rows, col_w, size=13, row_h=0.34, header_fill=PANEL,
 
 
 # ---------------------------------------------------------------- slide frame
-PARTS = {   # section -> (chip colour, footer mascot)
-    1: ("Part 1 · Data at scale", RGBColor(0xDE, 0x8A, 0x0B), "sparky"),
-    2: ("Part 2 · Forecast → scaling", BLUE, "scout"),
-    3: ("Part 3 · Scaling out", RGBColor(0x8B, 0x5C, 0xF6), "sparky"),
-    4: ("Part 4 · Real GPUs", ACCENT, "gpu_ready"),
-    5: ("Wrap-up", RGBColor(0x47, 0x55, 0x69), "scout_point"),
+PARTS = {   # sector -> (label, pictogram)
+    1: ("Sector 1 · Data at scale", "storage"),
+    2: ("Sector 2 · Forecast → scaling", "radar"),
+    3: ("Sector 3 · Scaling out", "server"),
+    4: ("Sector 4 · Real GPUs", "gpu"),
+    5: ("Wrap-up", "check"),
 }
 
 
@@ -285,62 +300,49 @@ class Deck:
         self.part = None
         self.sections = []
 
-    def appbar(self, s, dark=False):
-        """The dashboard header: brand on the left, section chip + slide counter on the right."""
-        rect(s, 0, 0, SW, 0.42, PANEL if dark else NAVY)
-        rect(s, 0.32, 0.15, 0.12, 0.12, RGBColor(0x3F, 0xB6, 0x8B), None, MSO_SHAPE.OVAL)
-        text(s, 0.5, 0.04, 6.5, 0.34, [dict(t="InferFlow", size=13, bold=True, color=SOFT)],
-             anchor=MSO_ANCHOR.MIDDLE)
-        text(s, 1.42, 0.04, 6.0, 0.34,
-             [dict(t="·  adding GPUs before traffic arrives", size=12, color=DIM)], anchor=MSO_ANCHOR.MIDDLE)
-        text(s, SW - 1.25, 0.04, 0.95, 0.34, [dict(t=f"{self.n:02d}", size=12, bold=True, color=DIM)],
-             align=PP_ALIGN.RIGHT, anchor=MSO_ANCHOR.MIDDLE)
-        if self.part:
-            label, col, _ = PARTS[self.part]
-            w = 0.32 + len(label) * 0.095
-            pill(s, SW - 1.35 - w, 0.06, label, col, w=w)
+    def counter(self, s):
+        """Slide number as two split-flap digits, top right."""
+        for k, ch in enumerate(f"{self.n:02d}"):
+            flap(s, SW - 1.02 + k * 0.35, 0.18, 0.32, 0.44, ch, YELLOW, 20, PP_ALIGN.CENTER)
 
     def slide(self, title, notes, subtitle=None, dark=False):
         s = self.prs.slides.add_slide(self.blank)
         self.n += 1
         background(s, dark=dark)
-        self.appbar(s, dark=dark)
-        text(s, LM - 0.1, 0.44, CW, 0.9, [dict(t=title, size=24, bold=True, color=WHITE if dark else INK)],
+        if self.part:
+            name, picto = PARTS[self.part]
+            art(s, f"sign_{picto}" if not dark else f"sign_dark_{picto}", LM - 0.1, 0.22, h=0.34)
+            label(s, LM + 0.3, 0.23, 7.0, name, DIM if dark else MUTED)
+        self.counter(s)
+        text(s, LM - 0.1, 0.48, CW - 0.6, 0.9, [dict(t=title, size=24, bold=True, color=WHITE if dark else INK)],
              anchor=MSO_ANCHOR.MIDDLE, tag=f"title {self.n}")
         if subtitle:
-            text(s, LM - 0.1, 1.24, CW, 0.36, [dict(t=subtitle, size=13, color=DIM if dark else MUTED)],
+            text(s, LM - 0.1, 1.25, CW, 0.3, [dict(t=subtitle, size=13, color=DIM if dark else MUTED)],
                  tag=f"subtitle {self.n}")
-        # footer: status line + the section's mascot
-        rect(s, LM, 7.16, 0.09, 0.09, ACCENT, None, MSO_SHAPE.OVAL)
-        text(s, LM + 0.12, 7.03, 8, 0.35,
-             [dict(t="InferFlow  ·  Group 03  ·  Advanced Big Data Tools", size=10, color=DIM if dark else MUTED)],
-             anchor=MSO_ANCHOR.MIDDLE)
-        if self.part:
-            art(s, PARTS[self.part][2], SW - 0.95, 6.86, h=0.58)
+        rect(s, LM - 0.05, 7.08, CW + 0.1, 0.012, DIM if dark else LINE)
+        label(s, LM - 0.1, 7.1, 8, "InferFlow  ·  Group 03  ·  Advanced Big Data Tools", DIM if dark else MUTED, 10)
         s.notes_slide.notes_text_frame.text = notes.strip()
         return s
 
     def dark(self, notes):
-        """A dashboard-dark slide (title, sections, demo)."""
         s = self.prs.slides.add_slide(self.blank)
         self.n += 1
         background(s, dark=True)
         s.notes_slide.notes_text_frame.text = notes.strip()
         return s
 
-    def section(self, part, title, sub, notes, mascots):
+    def section(self, part, title, sub, notes):
+        """Sector divider: big wayfinding sign, title, and the radar scope."""
         self.part = part
         s = self.dark(notes)
         self.sections.append(self.n)
-        self.appbar(s, dark=True)
-        label, col, _ = PARTS[part]
-        pill(s, 0.9, 2.05, label.split(" · ")[0], col, size=13)
-        text(s, 0.8, 2.5, 7.6, 1.9, [dict(t=title, size=40, bold=True, color=WHITE)],
-             anchor=MSO_ANCHOR.TOP, tag=f"section {part}")
-        text(s, 0.8, 4.45, 7.4, 1.0, [dict(t=sub, size=17, color=DIM)], tag=f"section sub {part}")
-        art(s, "motif", 0.9, 5.75, w=4.6)
-        for name, x, y, h in mascots:
-            art(s, name, x, y, h=h)
+        self.counter(s)
+        name, picto = PARTS[part]
+        art(s, f"sign_{picto}", 0.9, 1.45, h=1.15)
+        label(s, 0.85, 2.85, 6.0, name.split(" · ")[0], YELLOW, 16)
+        text(s, 0.8, 3.2, 6.6, 2.15, [dict(t=title, size=40, bold=True, color=WHITE)], tag=f"section {part}")
+        text(s, 0.8, 5.4, 6.4, 0.9, [dict(t=sub, size=17, color=DIM)], tag=f"section sub {part}")
+        art(s, "radar_scope", 7.55, 0.95, h=5.6)
         return s
 
 
@@ -348,24 +350,39 @@ class Deck:
 def build():
     d = Deck()
 
-    # 1 ── Title (dashboard-dark, with the cast) ------------------------------------
+    # 1 ── Title: an arrivals board -------------------------------------------------------
     s = d.dark("")
-    d.appbar(s, dark=True)
-    pill(s, 0.9, 1.3, "Final presentation  ·  Group 03", PANEL, color=DIM, size=12)
-    text(s, 0.8, 1.75, 8.0, 1.2, [dict(t="InferFlow", size=66, bold=True, color=WHITE)])
-    text(s, 0.8, 2.95, 7.4, 1.3,
-         [dict(t="Forecasting LLM token load with Spark to autoscale GPU replicas", size=26, color=SOFT)])
-    text(s, 0.8, 4.45, 7.6, 1.6, [
-        dict(t="Pushkal Vashist (202608447)  ·  Lee Si Jie Joden (202608439)", size=17, bold=True, color=SOFT),
-        dict(t="Advanced Big Data Tools  ·  Woosong University  ·  Dr. Nadeem Iqbal", size=14,
+    d.counter(s)
+    art(s, "sign_arrivals", 0.9, 0.95, h=0.75)
+    label(s, 1.8, 1.15, 6.0, "Final presentation  ·  Group 03", YELLOW, 15)
+    text(s, 0.8, 1.75, 7.0, 1.32, [dict(t="InferFlow", size=72, bold=True, color=WHITE)])
+    text(s, 0.8, 3.1, 6.2, 1.3,
+         [dict(t="Forecasting LLM token load with Spark to autoscale GPU replicas", size=24, color=SOFT)])
+    text(s, 0.8, 4.65, 6.6, 1.6, [
+        dict(t="Pushkal Vashist (202608447)  ·  Lee Si Jie Joden (202608439)", size=15, bold=True, color=SOFT),
+        dict(t="Advanced Big Data Tools  ·  Woosong University  ·  Dr. Nadeem Iqbal", size=13,
              color=DIM, space=6),
-        dict(t=REPO, size=12, color=RGBColor(0x3F, 0xB6, 0x8B), space=8),
+        dict(t=REPO, size=11, color=YELLOW, space=8),
     ])
-    art(s, "motif", 8.3, 1.1, w=4.6)
-    art(s, "tokens_rush", 7.75, 4.15, h=1.7)
-    art(s, "scout_binoculars", 9.3, 3.05, h=3.1)
-    art(s, "gpu_ready", 11.35, 4.3, h=1.75)
-    art(s, "gpu_boot", 11.95, 3.0, h=1.15)
+    bx, bw = 7.35, 5.4
+    label(s, bx, 1.15, bw, "Arrivals  ·  token load  ·  AWS L4 replay", YELLOW, 15)
+    widths = (1.05, 2.75, 1.5)
+    rows = [("Min", "Flight", "Status", DIM),
+            ("03", "Traffic spike", "Landing", YELLOW),
+            ("02", "GPU 2 · hybrid", "Ready", FLAP_GREEN),
+            ("05", "GPU 2 · reactive", "Late", RGBColor(0xFF, 0x7A, 0x5C)),
+            ("60", "Late replies", "27 → 1", WHITE)]
+    for r, (a, b, c, col) in enumerate(rows):
+        y = 1.65 + r * 0.72
+        x = bx
+        for k, (val, w) in enumerate(zip((a, b, c), widths)):
+            if r == 0:
+                label(s, x, y + 0.2, w, val, DIM, 12)
+            else:
+                flap(s, x, y, w - 0.06, 0.6, val.upper(), col if k == 2 else SOFT, 19)
+            x += w
+    label(s, bx, 5.4, bw, "Reactive scaling asks when the load is already here.", DIM, 13)
+    label(s, bx, 5.75, bw, "InferFlow asks one cold start before it lands.", YELLOW, 13)
     s.notes_slide.notes_text_frame.text = (
         "Good morning. We are Group 03, Pushkal Vashist and Lee Si Jie Joden. Our project is InferFlow: "
         "we use Spark on AWS EMR to forecast the token load of large language model services, and use "
@@ -400,14 +417,13 @@ autoscaling, or that reports what such a pipeline costs at scale. InferFlow addr
         "③ reports what such a pipeline costs to run at scale.",
         "Prior work: reactive token-aware scaling, or forecasting inside proprietary platforms.",
     ], fill=ACCENT_LT, hsize=20, bsize=17)
-    art(s, "gpu_boot", LM + 4.15, TOP + 3.75, h=1.3)
-    art(s, "scout_binoculars", LM + 10.35, TOP + 3.3, h=1.75)
+    art(s, "picto_clock", LM + 4.55, TOP + 3.85, h=1.05)
+    art(s, "picto_radar", LM + 10.75, TOP + 3.85, h=1.05)
 
     # ── Part 1 ──────────────────────────────────────────────────────────────────────
     d.section(1, "From 54.7M requests to token-load series",
               "Spark ETL on S3 and EMR, a leakage-free split, and a distributed LSTM",
-              "Part one: how we turn the raw public traces into training data at scale.",
-              [("sparky", 9.2, 1.6, 2.3), ("icon_bucket", 10.9, 3.75, 1.6), ("tokens", 8.6, 4.2, 1.5)])
+              "Part one: how we turn the raw public traces into training data at scale.")
 
     # 3 ── Pipeline + data -------------------------------------------------------
     s = d.slide(
@@ -489,7 +505,7 @@ regime shift, about 3 thousand tokens per minute versus 15 thousand in training.
         box(s, LM + i * (bw + 0.25), y0 + 1.75, bw, 2.45, h, b.split("\n"), hsize=19, bsize=15,
             fill=CARD if i < 2 else ACCENT_LT)
     text(s, LM, y0 + 4.35, CW, 0.45, [dict(
-        t="Baselines (grey) vs. learned models (green). Metrics: MAE, RMSE, coverage, spike under-prediction.",
+        t="Baselines (grey) vs. learned models (green bar). Metrics: MAE, RMSE, coverage, spike under-prediction.",
         size=14, color=MUTED, italic=True)])
 
     # 5 ── Distributed LSTM --------------------------------------------------------
@@ -538,8 +554,7 @@ with torch multiprocessing spawn; on Linux and EMR it runs under TorchDistributo
     # ── Part 2 ──────────────────────────────────────────────────────────────────────
     d.section(2, "Forecasts that make good scaling decisions",
               "Accuracy tables, spike misses, and the quantile + hybrid fix",
-              "Part two: which forecast is best, and the more important question, which one scales best.",
-              [("scout_binoculars", 9.3, 1.35, 3.6), ("icon_chart", 11.4, 4.3, 1.3)])
+              "Part two: which forecast is best, and the more important question, which one scales best.")
 
     # 6 ── MAE / RMSE table ----------------------------------------------------
     s = d.slide(
@@ -729,8 +744,7 @@ the safety property.
     # ── Part 3 ──────────────────────────────────────────────────────────────────────
     d.section(3, "Scaling out: Spark on EMR, PyTorch DDP",
               "Speedup, what the Spark UI shows, and three platforms",
-              "Part three: how the pipeline and the training scale with more machines, and what that costs.",
-              [("sparky", 9.0, 1.7, 2.0), ("icon_server", 10.9, 2.3, 1.6), ("icon_coin", 10.2, 4.3, 1.3)])
+              "Part three: how the pipeline and the training scale with more machines, and what that costs.")
 
     # 12 ── EMR scaling ---------------------------------------------------------------
     s = d.slide(
@@ -840,9 +854,7 @@ L4 trains the BurstGPT LSTM eight times faster than a desktop CPU with the same 
     # ── Part 4 ──────────────────────────────────────────────────────────────────────
     d.section(4, "Real GPUs: serving, cold starts, the cloud replay",
               "vLLM capacity, a prefill/decode model, and the controller on AWS L4",
-              "Part four: we leave the simulator and put the controller in front of real GPUs.",
-              [("gpu_ready", 8.9, 1.9, 1.9), ("gpu_boot", 10.85, 1.6, 1.6), ("gpu_hot", 10.0, 3.9, 1.7),
-               ("icon_clock", 11.8, 3.6, 1.2)])
+              "Part four: we leave the simulator and put the controller in front of real GPUs.")
 
     # 15 ── GPU serving ----------------------------------------------------------------------
     s = d.slide(
@@ -959,9 +971,8 @@ Evaluate forecasts by the decision they drive, not only by MAE.
     for i, (h, hc, f, b) in enumerate(cols):
         box(s, LM + i * 6.25, TOP + 0.25, 5.85, 3.6, h, b, fill=f, hcolor=hc, hsize=24, bsize=18)
     arrow(s, LM + 5.9, TOP + 2.05, LM + 6.2, TOP + 2.05, color=INK)
-    art(s, "tokens_late", LM + 4.05, TOP + 1.95, h=1.75)
-    art(s, "gpu_ready", LM + 9.05, TOP + 2.45, h=1.25)
-    art(s, "scout_binoculars", LM + 10.1, TOP + 1.75, h=2.0)
+    art(s, "picto_queue", LM + 4.4, TOP + 2.45, h=1.15)
+    art(s, "sign_radar", LM + 10.55, TOP + 2.45, h=1.15)
     rect(s, LM, TOP + 4.15, CW, 1.1, ACCENT)
     text(s, LM, TOP + 4.15, CW, 1.1, [dict(
         t="Judge a forecast by the scaling decision it drives, not only by its MAE.", size=22, bold=True,
@@ -1031,15 +1042,15 @@ Thank you for listening; we are happy to take questions.
                                                  "Spike-error analysis; forecasting-results draft"])]
     for i, (name, items) in enumerate(contrib):
         box(s, LM + i * 6.15, TOP + 0.2, 5.95, 3.0, name, items, hsize=22, bsize=19)
-    rect(s, LM, TOP + 3.5, CW, 1.7, ACCENT_LT, None, MSO_SHAPE.ROUNDED_RECTANGLE)
-    art(s, "tokens", LM + 0.25, TOP + 3.65, h=1.35)
-    art(s, "scout", LM + 1.55, TOP + 3.55, h=1.55)
-    art(s, "gpu_wave", SW - LM - 1.7, TOP + 3.65, h=1.4)
-    text(s, LM + 2.9, TOP + 3.55, CW - 4.9, 1.6, [
-        dict(t="Thank you — questions?", size=30, bold=True, color=ACCENT),
-        dict(t="Code, EMR scripts, results, reproduction steps:", size=14, space=6),
-        dict(t=REPO, size=13, color=ACCENT),
-    ], align=PP_ALIGN.CENTER, anchor=MSO_ANCHOR.MIDDLE)
+    rect(s, LM, TOP + 3.45, CW, 1.75, BLACK)
+    art(s, "sign_arrivals", LM + 0.3, TOP + 3.75, h=1.15)
+    for k, ch in enumerate("QUESTIONS?"):
+        flap(s, LM + 1.75 + k * 0.52, TOP + 3.65, 0.47, 0.78, ch, YELLOW, 36, PP_ALIGN.CENTER)
+    label(s, LM + 1.75, TOP + 4.5, 7.5, "Thank you  ·  all replicas landed", SOFT, 15)
+    text(s, LM + 7.15, TOP + 3.65, CW - 7.3, 1.4, [
+        dict(t="Code, EMR scripts, results, reproduction steps:", size=13, color=SOFT),
+        dict(t=REPO, size=12, color=YELLOW, space=4),
+    ], anchor=MSO_ANCHOR.MIDDLE)
 
     return d
 
