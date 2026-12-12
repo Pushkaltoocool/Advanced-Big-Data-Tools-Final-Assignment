@@ -795,17 +795,18 @@ up to eight minutes, so scale-in should prefer replicas that come back fast.
 
     # 18 ── Live demo ------------------------------------------------------------------------------
     s = d.slide(
-        "Live demo: on real GPUs the hybrid holds its decision while reactive scaling flaps",
+        "Demo: the forecast starts the GPU before the spike; reacting starts it too late",
         """
-This is our dashboard on the real runs, reactive on the left and hybrid on the right, same window and
-load. Top: token load, ready capacity and, for the hybrid, the LSTM's 0.9-quantile forecast. Middle: ready
-and cold-starting replicas; the dotted line is what the policy asks for. Bottom: p95 time to first token
-against the 2 second SLO. Both scale to the second GPU at minute 19; it takes 69 seconds to become ready,
-and you can see the latency bump meanwhile. The difference is the dotted line: reactive changes its mind
-eleven times and only the five-minute cooldown stops it flapping; the hybrid changes three times because the
-forecast keeps it up through noisy minutes. Now let me show it live, with simulated replicas and the same code.
-""", subtitle="Recorded runs on 2 × R9700 (vLLM, Qwen3.5-9B) · python src/serving/dashboard.py → http://127.0.0.1:8050")
-    image(s, "evidence/dashboard_reactive_vs_hybrid", LM, TOP + 0.05, CW, 5.25)
+Let me switch to the dashboard. This plays back our two real runs on AWS L4 GPUs, one minute of trace per
+half second: reacting to load on the left, our hybrid on the right, same traffic. The top chart is traffic in
+grey against the capacity that is actually serving, in green; the dashed line is capacity including a GPU
+that is still booting. The bottom chart is how long users wait for the first word, against the 2 second
+target. Watch minute 3. Reactive sees the load go up and asks for a second GPU, but a cloud GPU takes over
+two minutes to boot, so it only serves from minute 5, and in between waits go above 3 seconds; the red
+shading marks those minutes. The hybrid saw it coming in the forecast and had the GPU ready before the
+traffic needed it. At the end: 27 late responses against 1, for about 2 percent more GPU-minutes.
+""", subtitle="Playback of the recorded AWS g6.2xlarge (NVIDIA L4) runs · python src/serving/demo.py")
+    image(s, "evidence/dashboard_aws_l4_minute8", LM, TOP + 0.05, CW, 5.25)
 
     # 19 ── Key insight -----------------------------------------------------------------------------
     s = d.slide(

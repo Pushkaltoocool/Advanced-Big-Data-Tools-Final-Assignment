@@ -76,11 +76,13 @@ class Replica:
 
 
 class FakeReplica(Replica):
-    """FIFO server: a request occupies capacity for (in+out)/cap minutes; TTFT = queue wait + prefill."""
+    """Server with `lanes` parallel FIFO lanes (a batching engine serves several requests at once), each at
+    cap/lanes tokens per minute; a request takes the lane that frees first; TTFT = queue wait + prefill."""
 
-    def __init__(self, name, cap, cold_s):
+    def __init__(self, name, cap, cold_s, lanes=1):
         super().__init__(name)
-        self.cap_per_s, self.cold_s, self.busy_until = cap / 60.0, cold_s, 0.0
+        self.cap_per_s, self.cold_s = cap / 60.0 / lanes, cold_s
+        self.lanes = [0.0] * lanes
 
     async def start(self):
         self.state, self.t_start = "starting", time.time(); self.log("start")
@@ -90,13 +92,16 @@ class FakeReplica(Replica):
     async def stop(self):
         self.state = "off"; self.log("stop")
 
-    async def request(self, session, in_tok, out_tok, timeout):
-        now = time.time()
-        begin = max(now, self.busy_until)
+    async def request(self, session, in_tok, out_tok, timeout, t_arr=None):
+        # t_arr: the request's scheduled arrival; queueing is computed on that schedule, so event-loop delays of a
+        # busy laptop (amplified by compressed time) do not show up as user wait
+        now = t_arr if t_arr is not None else time.time()
+        i = min(range(len(self.lanes)), key=self.lanes.__getitem__)
+        begin = max(now, self.lanes[i])
         prefill = in_tok / self.cap_per_s
-        self.busy_until = begin + (in_tok + out_tok) / self.cap_per_s
-        await asyncio.sleep(self.busy_until - now)
-        return {"ok": True, "ttft": begin + prefill - now, "e2e": self.busy_until - now, "out_tok": out_tok, "in_tok": in_tok}
+        self.lanes[i] = end = begin + (in_tok + out_tok) / self.cap_per_s
+        await asyncio.sleep(max(0.0, end - time.time()))
+        return {"ok": True, "ttft": begin + prefill - now, "e2e": end - now, "out_tok": out_tok, "in_tok": in_tok}
 
 
 class HttpReplica(Replica):
@@ -244,7 +249,8 @@ async def main_async(a):
     scale = a.scale or a.peak_replicas * a.cap / max(1.0, win.tok.max())
 
     if a.backend == "fake":
-        pool = [FakeReplica(f"r{i}", a.cap * 60.0 / a.minute_s, a.fake_cold_s) for i in range(a.max_replicas)]  # cap per trace minute
+        pool = [FakeReplica(f"r{i}", a.fake_speed * a.cap * 60.0 / a.minute_s, a.fake_cold_s, a.fake_lanes)
+                for i in range(a.max_replicas)]  # cap per trace minute
     elif a.backend == "url":
         pool = [UrlReplica(f"r{i}", u, a.served_model) for i, u in enumerate(a.urls.split(","))]
     elif a.backend == "proc":
@@ -275,26 +281,41 @@ async def main_async(a):
             t = asyncio.create_task(coro); tasks.add(t); t.add_done_callback(tasks.discard)
 
         async def send(minute, in_tok, out_tok, delay):
+            t_sched = time.time() + delay
             await asyncio.sleep(delay)
             ready = [r for r in pool if r.state == "ready"]
             t_send = time.time()
+            no_replica = not ready
             if not ready:          # nothing serving: wait for the first replica (counts against TTFT)
                 while not ready:
                     await asyncio.sleep(0.25)
                     ready = [r for r in pool if r.state == "ready"]
             r = min(ready, key=lambda x: x.inflight)
+            t_pick = time.time()
             r.inflight += 1
             try:
-                res = await r.request(session, in_tok, out_tok, a.timeout)
+                if a.backend == "fake":
+                    t_arr = t_pick if no_replica else t_sched
+                    res = await r.request(session, in_tok, out_tok, a.timeout, t_arr=t_arr)
+                else:
+                    res = await r.request(session, in_tok, out_tok, a.timeout)
             finally:
                 r.inflight -= 1
-            waited = time.time() - t_send - res.get("e2e", 0) if res.get("ok") else 0
+            if a.backend == "fake":   # simulated queue: only the time with no ready replica adds to it, not event-loop jitter
+                waited = (t_pick - t_sched) if no_replica else 0.0
+            else:
+                waited = time.time() - t_send - res.get("e2e", 0) if res.get("ok") else 0
+            ttft = (res.get("ttft") or 0) + max(0.0, waited)
+            if a.backend == "fake":   # compressed time (--minute-s < 60): report trace seconds, comparable to the SLO
+                ttft *= 60.0 / a.minute_s
             reqs.append({"minute": minute, "t": t_send - run_t0, "replica": r.name, "in_tok": in_tok,
-                         "out_tok": out_tok, **res, "ttft": (res.get("ttft") or 0) + max(0.0, waited)})
+                         "out_tok": out_tok, **res, "ttft": ttft})
 
         # warm start: min_replicas ready before the clock starts (steady state, as in production)
         n0 = max(a.min_replicas, math.ceil(win.tok.iloc[0] * scale * a.headroom / a.cap))
         await asyncio.gather(*(start(r) for r in pool[:min(n0, len(pool))]))
+        if a.start_at:   # several runs side by side (demo): start the trace clock together
+            await asyncio.sleep(max(0.0, a.start_at - time.time()))
         low_streak = 0
         hist = s.iloc[max(0, i0 - 120):i0].copy()
         for t in range(len(win)):
@@ -342,6 +363,7 @@ async def main_async(a):
                             "starting": sum(r.state == "starting" for r in pool),
                             "capacity_tok": a.cap * sum(r.state == "ready" for r in pool),
                             "prev_min_p95_ttft": float(np.percentile(ttfts, 95)) if ttfts else None,
+                            "prev_min_n": len(done), "prev_min_late": sum(x > a.slo_ttft for x in ttfts),
                             "prev_min_fail": sum(not q.get("ok") for q in done)})
             with open(live + ".tmp", "w") as fh:
                 json.dump({"tag": tag, "policy": a.policy, "horizon": h, "cap": a.cap, "slo_ttft": a.slo_ttft,
@@ -399,6 +421,10 @@ def main():
     p.add_argument("--price", type=float, default=0.0, help="USD per replica-hour")
     p.add_argument("--backend", choices=["fake", "url", "ec2", "proc"], default="fake")
     p.add_argument("--fake-cold-s", type=float, default=180)
+    p.add_argument("--fake-lanes", type=int, default=1, help="parallel requests per fake replica (batching)")
+    p.add_argument("--fake-speed", type=float, default=1.0,
+                   help="fake replica's raw throughput / --cap (a batching GPU serves more than its SLO capacity; "
+                        "L4 vLLM: 232k vs 151k tok/min, 1.5)")
     p.add_argument("--urls", default="")
     p.add_argument("--instances", default="")
     p.add_argument("--region", default="ap-northeast-2")
@@ -410,6 +436,7 @@ def main():
     p.add_argument("--base-port", type=int, default=8100)
     p.add_argument("--proc-logdir", default="out/serving/replica_logs")
     p.add_argument("--stop-at-end", action="store_true")
+    p.add_argument("--start-at", type=float, default=0.0, help="epoch seconds: start the trace clock then (demo)")
     p.add_argument("--tag", default=None)
     p.add_argument("--out", default="out/serving")
     asyncio.run(main_async(p.parse_args()))

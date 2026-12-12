@@ -38,7 +38,8 @@ All commands are run from the repository root. Shell snippets use `bash` syntax 
 │   ├── serving/
 │   │   ├── loadgen.py            Concurrency sweep against an OpenAI-compatible server; capacity at SLO
 │   │   ├── replay.py             Closed-loop trace replay with an autoscaling policy (backends: fake, url, ec2, proc)
-│   │   └── dashboard.py          Live web dashboard for replay runs (FastAPI)
+│   │   ├── dashboard.py          Live web dashboard for replay runs (FastAPI)
+│   │   └── demo.py               Presentation demo launcher (playback or --live)
 │   └── figures/
 │       ├── make_figures.py       Figures from the result files (split, accuracy, forecast, scaling, simulation, bigscale)
 │       └── architecture.py       AWS architecture diagram
@@ -387,11 +388,22 @@ Options: `--policy` (required: `reactive|lstm|hybrid`), `--dataset` (`azure_code
 
 Outputs: `out/serving/live_<tag>.json` (updated every trace minute) and `out/serving/replay_<tag>.json` (summary: TTFT p50/p95/p99, SLO attainment, replica-minutes, GPU cost, measured cold starts; plus per-minute, per-request and replica-event logs).
 
-**Dashboard** (side-by-side view of two runs; reads `live_*.json`; loads Chart.js from a CDN, so the browser needs internet access):
+**Dashboard** (side-by-side view of two runs; reads `live_*.json` from one or more `--dir`; Chart.js is vendored in `src/serving/static/`, so it works offline):
 
 ```bash
-python src/serving/dashboard.py --dir out/serving --port 8050     # open http://127.0.0.1:8050
+python src/serving/dashboard.py --dir out/serving out/aws_gpu/replay --port 8050     # open http://127.0.0.1:8050
 ```
+
+URL options: `?a=<tag>&b=<tag>` picks the left/right runs, `play=1` animates a finished run from minute 0, `speed=2` sets trace minutes per second, `full=1` adds the GPU-count chart. Space pauses playback.
+
+**Presentation demo** (`src/serving/demo.py`):
+
+```bash
+python src/serving/demo.py            # plays back the recorded AWS L4 runs: reactive vs hybrid
+python src/serving/demo.py --live     # runs both controllers now against simulated GPUs (3 s per trace minute, ~3 min)
+```
+
+The default mode replays the measured AWS runs (27 vs 1 late responses). `--live` runs the same controller code against fake replicas with a scaled 131 s cold start; it shows the controller acting in real time, but the simulated server is noisy, so its numbers are not measurements.
 
 ### (g2) Real-GPU replicas on a local server (`serving_box/`, `--backend proc`)
 
