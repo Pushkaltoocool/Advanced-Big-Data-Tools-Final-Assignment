@@ -55,8 +55,8 @@ def save(fig, name):
 
 def fig_time():
     fig, ax = plt.subplots(figsize=(11.4, 4.6))
-    bars(ax, "T", lambda v: f"{v:,.0f}" if v >= 100 else f"{v:.1f}", 1 / 60, "Tsd")
-    ax.set_ylabel("End-to-end time T_p (min)")
+    bars(ax, "T", lambda v: f"{v:,.0f}", 1.0, "Tsd")
+    ax.set_ylabel("End-to-end time T_p (s)")
     ax.legend(frameon=False, loc="upper right")
     save(fig, "time")
 
@@ -78,15 +78,16 @@ def fig_speedup():
             if r["p"] == 1 and col == ORANGE:
                 continue
             up = col == NAVY
-            ax.annotate(f"{r['S']:.2f}", (r["p"], r["S"]), xytext=(0, 8) if up else (0, 9),
+            ax.annotate(f"{r['S']:.2f}", (r["p"], r["S"]), xytext=(0, 8) if up else (12, 6),
                         textcoords="offset points", ha="center", fontsize=11.5, color=col)
     pm = [r["p"] for r in MIN]
     ax.plot(pm, [r["S"] for r in MIN], "s:", color=INK, lw=1.5, ms=6, label="Per-minute task (49.4M rows)")
     for r in MIN[1:]:
-        ax.annotate(f"{r['S']:.2f}", (r["p"], r["S"]), xytext=(0, -17), textcoords="offset points",
+        ax.annotate(f"{r['S']:.2f}", (r["p"], r["S"]), xytext=(0, -18), textcoords="offset points",
                     ha="center", fontsize=10.5, color=INK)
     ax.set_xlabel("Core workers p (m5.xlarge)")
     ax.set_ylabel("Speedup S_p = T_1 / T_p")
+    ax.set_ylim(-1.3, 20.5)
     ax.set_xticks(range(1, 7))
     ax.legend(frameon=False, loc="upper left")
     save(fig, "speedup")
