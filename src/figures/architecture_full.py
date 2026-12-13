@@ -63,10 +63,6 @@ def arrow(pts, label=None, lx=None, ly=None, n=None, color=INK, dash=False, lw=2
 
 
 # ---------------------------------------------------------------------------------------------- layout
-HTML.append(f'<div class="title" style="left:40px;top:28px">InferFlow: system architecture, as built</div>')
-note(40, 74, 1900, "Forecast per-minute LLM token load with Spark, then add GPU replicas one cold start before the "
-                   "traffic arrives. Numbers are from the runs reported in the paper (Dec 2026).", 18)
-
 # public traces ("systems of record")
 box(40, 120, 340, 480, "Public LLM traces", color="#000", tag="#000")
 node("onprem/vcs/github.png", 210, 235, "BurstGPT v2.0", "10.6M requests, 121 days")
@@ -131,12 +127,8 @@ node("onprem/container/docker.png", 2440, LY, "vLLM BF16 in Docker", "one contai
 note(2100, 1500, 440, "Capacity 193,784 tok/min per GPU (2.4x an L4); cold start about 69 s; every policy met the SLO",
      14, align="center")
 
-# audience + results
+# audience
 node("aws/general/users.png", 205, 1335, "Audience", "watches the demo", width=200)
-box(40, 1560, 340, 170, "", color="#AAB7B8", fill="#F2F8F2")
-note(56, 1572, 315, "<b>Results at a glance</b><br>EMR: 3.1x to 18.9x at 6 workers<br>DDP: 1.62x at 4 processes, same MAE"
-                    "<br>Hybrid vs reactive: +0.47 to +2.16 pp SLO<br>AWS replay: 27 to 1 late replies, +2.6% cost",
-     15, INK)
 
 # ---------------------------------------------------------------------------------------------- flows
 arrow([(262, 235), (400, 235), (400, 370), (586, 370)], "download,<br>aws s3 cp", 300, 262, n=1)
@@ -188,7 +180,8 @@ def main():
         b = p.chromium.launch()
         pg = b.new_page(viewport={"width": W, "height": H}, device_scale_factor=1.5)
         pg.set_content(doc)
-        pg.locator("#c").screenshot(path=OUT + ".png")
+        # the canvas starts at y=0 but the first box is at y~110: clip the empty band
+        pg.screenshot(path=OUT + ".png", clip={"x": 0, "y": 80, "width": W, "height": H - 80})
         b.close()
     print("wrote", OUT + ".png")
 
